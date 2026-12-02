@@ -360,3 +360,168 @@ export type MessageRow = typeof messages.$inferSelect;
 export type MessageAttachmentRow = typeof messageAttachments.$inferSelect;
 export type RoutingRuleRow = typeof routingRules.$inferSelect;
 export type ContactRow = typeof contacts.$inferSelect;
+
+// ==============================================
+// Phase 2: Calendar, Booking & Notifications
+// ==============================================
+
+export const systemKv = sqliteTable("system_kv", {
+  key: text("key").primaryKey(),
+  valueEnc: text("value_enc").notNull(),
+  updatedAt: integer("updated_at").notNull(),
+});
+
+export const calendarEvents = sqliteTable(
+  "calendar_events",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    icalUid: text("ical_uid").notNull(),
+    title: text("title").notNull(),
+    description: text("description").notNull().default(""),
+    location: text("location").notNull().default(""),
+    color: text("color").notNull().default("#2563eb"),
+    startsAt: integer("starts_at").notNull(),
+    endsAt: integer("ends_at").notNull(),
+    allDay: integer("all_day", { mode: "boolean" }).notNull().default(false),
+    timeZone: text("time_zone").notNull().default("UTC"),
+    rrule: text("rrule"),
+    exdatesJson: text("exdates_json").notNull().default("[]"),
+    attendeesJson: text("attendees_json").notNull().default("[]"),
+    reminderOffsetsJson: text("reminder_offsets_json").notNull().default("[120,30,5]"),
+    sequence: integer("sequence").notNull().default(0),
+    source: text("source", { enum: ["local", "import", "booking", "invite"] })
+      .notNull()
+      .default("local"),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (t) => [
+    index("idx_calendar_events_user_range").on(t.userId, t.startsAt, t.endsAt),
+    uniqueIndex("uq_calendar_events_user_uid").on(t.userId, t.icalUid),
+  ],
+);
+
+export const calendarEventOverrides = sqliteTable(
+  "calendar_event_overrides",
+  {
+    id: text("id").primaryKey(),
+    eventId: text("event_id")
+      .notNull()
+      .references(() => calendarEvents.id, { onDelete: "cascade" }),
+    recurrenceMs: integer("recurrence_ms").notNull(),
+    startsAt: integer("starts_at"),
+    endsAt: integer("ends_at"),
+    title: text("title"),
+    location: text("location"),
+    cancelled: integer("cancelled", { mode: "boolean" }).notNull().default(false),
+  },
+  (t) => [uniqueIndex("uq_overrides_event_recurrence").on(t.eventId, t.recurrenceMs)],
+);
+
+export const bookingTypes = sqliteTable(
+  "booking_types",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    slug: text("slug").notNull().unique(),
+    title: text("title").notNull(),
+    description: text("description").notNull().default(""),
+    durationMinutes: integer("duration_minutes").notNull().default(30),
+    bufferBeforeMin: integer("buffer_before_min").notNull().default(0),
+    bufferAfterMin: integer("buffer_after_min").notNull().default(0),
+    location: text("location").notNull().default(""),
+    availabilityJson: text("availability_json").notNull(),
+    minNoticeHours: integer("min_notice_hours").notNull().default(2),
+    maxDaysAhead: integer("max_days_ahead").notNull().default(60),
+    dailyLimit: integer("daily_limit").notNull().default(0), // 0 = unlimited
+    active: integer("active", { mode: "boolean" }).notNull().default(true),
+    mailboxId: text("mailbox_id").references(() => mailboxes.id, { onDelete: "set null" }),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => [index("idx_booking_types_user").on(t.userId)],
+);
+
+export const bookings = sqliteTable(
+  "bookings",
+  {
+    id: text("id").primaryKey(),
+    bookingTypeId: text("booking_type_id")
+      .notNull()
+      .references(() => bookingTypes.id, { onDelete: "cascade" }),
+    calendarEventId: text("calendar_event_id").references(() => calendarEvents.id, {
+      onDelete: "set null",
+    }),
+    guestName: text("guest_name").notNull(),
+    guestEmail: text("guest_email").notNull(),
+    guestNotes: text("guest_notes").notNull().default(""),
+    startsAt: integer("starts_at").notNull(),
+    endsAt: integer("ends_at").notNull(),
+    status: text("status", { enum: ["confirmed", "cancelled"] })
+      .notNull()
+      .default("confirmed"),
+    cancelTokenHash: text("cancel_token_hash").notNull().unique(),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => [index("idx_bookings_type_starts").on(t.bookingTypeId, t.startsAt)],
+);
+
+export const pushSubscriptions = sqliteTable(
+  "push_subscriptions",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    endpoint: text("endpoint").notNull().unique(),
+    p256dh: text("p256dh").notNull(),
+    auth: text("auth").notNull(),
+    userAgent: text("user_agent").notNull().default(""),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => [index("idx_push_subs_user").on(t.userId)],
+);
+
+export const notificationPrefs = sqliteTable("notification_prefs", {
+  userId: text("user_id")
+    .primaryKey()
+    .references(() => users.id, { onDelete: "cascade" }),
+  dailyDigestEnabled: integer("daily_digest_enabled", { mode: "boolean" }).notNull().default(true),
+  dailyDigestTime: text("daily_digest_time").notNull().default("08:00"),
+  eventRemindersJson: text("event_reminders_json").notNull().default("[120,30,5]"),
+  newMailPush: integer("new_mail_push", { mode: "boolean" }).notNull().default(true),
+  skipAllDayReminders: integer("skip_all_day_reminders", { mode: "boolean" })
+    .notNull()
+    .default(true),
+  calendarFeedToken: text("calendar_feed_token").unique(),
+});
+
+export const notifications = sqliteTable(
+  "notifications",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    type: text("type").notNull(),
+    title: text("title").notNull(),
+    body: text("body").notNull().default(""),
+    linkUrl: text("link_url").notNull().default(""),
+    dedupeKey: text("dedupe_key").unique(),
+    readAt: integer("read_at"),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => [index("idx_notifications_user_created").on(t.userId, t.createdAt)],
+);
+
+export type CalendarEventRow = typeof calendarEvents.$inferSelect;
+export type CalendarEventOverrideRow = typeof calendarEventOverrides.$inferSelect;
+export type BookingTypeRow = typeof bookingTypes.$inferSelect;
+export type BookingRow = typeof bookings.$inferSelect;
+export type PushSubscriptionRow = typeof pushSubscriptions.$inferSelect;
+export type NotificationPrefRow = typeof notificationPrefs.$inferSelect;
+export type NotificationRow = typeof notifications.$inferSelect;

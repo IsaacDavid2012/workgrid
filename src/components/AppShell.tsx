@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import type { BrandingPublic } from "@/modules/branding/service";
 import { CommandPalette } from "./CommandPalette";
+import { NotificationBell } from "./NotificationBell";
 
 interface ShellUser {
   id: string;
@@ -261,6 +262,8 @@ export function AppShell({
             >
               <Search className="h-4 w-4" />
             </button>
+
+            <NotificationBell />
 
             <span
               title={wsConnected ? "Live sync connected" : "Reconnecting..."}

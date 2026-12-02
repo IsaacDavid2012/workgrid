@@ -286,6 +286,121 @@ CREATE TRIGGER IF NOT EXISTS messages_au AFTER UPDATE OF subject, from_addr, to_
 END;
 `,
   },
+  {
+    id: "0003_phase2_calendar_booking_notify",
+    sql: `
+CREATE TABLE IF NOT EXISTS system_kv (
+  key TEXT PRIMARY KEY NOT NULL,
+  value_enc TEXT NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS calendar_events (
+  id TEXT PRIMARY KEY NOT NULL,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  ical_uid TEXT NOT NULL,
+  title TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  location TEXT NOT NULL DEFAULT '',
+  color TEXT NOT NULL DEFAULT '#2563eb',
+  starts_at INTEGER NOT NULL,
+  ends_at INTEGER NOT NULL,
+  all_day INTEGER NOT NULL DEFAULT 0,
+  time_zone TEXT NOT NULL DEFAULT 'UTC',
+  rrule TEXT,
+  exdates_json TEXT NOT NULL DEFAULT '[]',
+  attendees_json TEXT NOT NULL DEFAULT '[]',
+  reminder_offsets_json TEXT NOT NULL DEFAULT '[120,30,5]',
+  sequence INTEGER NOT NULL DEFAULT 0,
+  source TEXT NOT NULL DEFAULT 'local' CHECK(source IN ('local', 'import', 'booking', 'invite')),
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  UNIQUE(user_id, ical_uid)
+);
+CREATE INDEX IF NOT EXISTS idx_calendar_events_user_range ON calendar_events(user_id, starts_at, ends_at);
+
+CREATE TABLE IF NOT EXISTS calendar_event_overrides (
+  id TEXT PRIMARY KEY NOT NULL,
+  event_id TEXT NOT NULL REFERENCES calendar_events(id) ON DELETE CASCADE,
+  recurrence_ms INTEGER NOT NULL,
+  starts_at INTEGER,
+  ends_at INTEGER,
+  title TEXT,
+  location TEXT,
+  cancelled INTEGER NOT NULL DEFAULT 0,
+  UNIQUE(event_id, recurrence_ms)
+);
+
+CREATE TABLE IF NOT EXISTS booking_types (
+  id TEXT PRIMARY KEY NOT NULL,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  slug TEXT NOT NULL UNIQUE,
+  title TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  duration_minutes INTEGER NOT NULL DEFAULT 30,
+  buffer_before_min INTEGER NOT NULL DEFAULT 0,
+  buffer_after_min INTEGER NOT NULL DEFAULT 0,
+  location TEXT NOT NULL DEFAULT '',
+  availability_json TEXT NOT NULL,
+  min_notice_hours INTEGER NOT NULL DEFAULT 2,
+  max_days_ahead INTEGER NOT NULL DEFAULT 60,
+  daily_limit INTEGER NOT NULL DEFAULT 0,
+  active INTEGER NOT NULL DEFAULT 1,
+  mailbox_id TEXT REFERENCES mailboxes(id) ON DELETE SET NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_booking_types_user ON booking_types(user_id);
+
+CREATE TABLE IF NOT EXISTS bookings (
+  id TEXT PRIMARY KEY NOT NULL,
+  booking_type_id TEXT NOT NULL REFERENCES booking_types(id) ON DELETE CASCADE,
+  calendar_event_id TEXT REFERENCES calendar_events(id) ON DELETE SET NULL,
+  guest_name TEXT NOT NULL,
+  guest_email TEXT NOT NULL,
+  guest_notes TEXT NOT NULL DEFAULT '',
+  starts_at INTEGER NOT NULL,
+  ends_at INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'confirmed' CHECK(status IN ('confirmed', 'cancelled')),
+  cancel_token_hash TEXT NOT NULL UNIQUE,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_bookings_type_starts ON bookings(booking_type_id, starts_at);
+
+CREATE TABLE IF NOT EXISTS push_subscriptions (
+  id TEXT PRIMARY KEY NOT NULL,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  endpoint TEXT NOT NULL UNIQUE,
+  p256dh TEXT NOT NULL,
+  auth TEXT NOT NULL,
+  user_agent TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_push_subs_user ON push_subscriptions(user_id);
+
+CREATE TABLE IF NOT EXISTS notification_prefs (
+  user_id TEXT PRIMARY KEY NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  daily_digest_enabled INTEGER NOT NULL DEFAULT 1,
+  daily_digest_time TEXT NOT NULL DEFAULT '08:00',
+  event_reminders_json TEXT NOT NULL DEFAULT '[120,30,5]',
+  new_mail_push INTEGER NOT NULL DEFAULT 1,
+  skip_all_day_reminders INTEGER NOT NULL DEFAULT 1,
+  calendar_feed_token TEXT UNIQUE
+);
+
+CREATE TABLE IF NOT EXISTS notifications (
+  id TEXT PRIMARY KEY NOT NULL,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  type TEXT NOT NULL,
+  title TEXT NOT NULL,
+  body TEXT NOT NULL DEFAULT '',
+  link_url TEXT NOT NULL DEFAULT '',
+  dedupe_key TEXT UNIQUE,
+  read_at INTEGER,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_notifications_user_created ON notifications(user_id, created_at DESC);
+`,
+  },
 ];
 
 export interface MigrateResult {

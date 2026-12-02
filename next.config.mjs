@@ -11,6 +11,7 @@ const nextConfig = {
     "nodemailer",
     "mailauth",
     "sanitize-html",
+    "web-push",
   ],
 };
 

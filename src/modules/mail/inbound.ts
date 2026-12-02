@@ -10,6 +10,7 @@ import { blobStorage } from "../../lib/storage";
 import { enqueueJob } from "../jobs/queue";
 import { registerJobHandler } from "../jobs/worker";
 import { wsHub } from "../ws/hub";
+import { getOrCreateNotificationPrefs, notifyUser } from "../notifications/service";
 import { resolveInboundRouting, splitEmailAddress } from "./routing";
 import { evaluateSpamAndAuth } from "./spam";
 import { cleanMessageId, parseReferences, resolveThreadId } from "./threading";
@@ -325,6 +326,20 @@ export async function processInboundMessage(payload: ParseInboundPayload): Promi
         status: finalStatus,
       },
     });
+
+    if (finalStatus === "received") {
+      const prefs = getOrCreateNotificationPrefs(uid);
+      if (prefs.newMailPush) {
+        await notifyUser({
+          userId: uid,
+          type: "mail_received",
+          title: fromHeader,
+          body: subject,
+          linkUrl: `/mail`,
+          dedupeKey: `mail:${msgId}:${uid}`,
+        });
+      }
+    }
   }
 
   return msgId;

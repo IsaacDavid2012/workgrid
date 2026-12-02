@@ -4,11 +4,19 @@ import { backgroundJobs, sessions, type BackgroundJobRow } from "../../db/schema
 import { claimNextJob, completeJob, enqueueJob, failJob, recoverStuckJobs } from "./queue";
 
 export type JobHandler = (payload: Record<string, unknown>, job: BackgroundJobRow) => Promise<void>;
+export type PeriodicHook = () => Promise<void>;
 
 const handlers = new Map<string, JobHandler>();
+const periodicHooks: PeriodicHook[] = [];
 
 export function registerJobHandler(type: string, handler: JobHandler): void {
   handlers.set(type, handler);
+}
+
+export function registerPeriodicHook(hook: PeriodicHook): void {
+  if (!periodicHooks.includes(hook)) {
+    periodicHooks.push(hook);
+  }
 }
 
 // Built-in Phase 0 maintenance job: prune expired sessions and old done jobs
@@ -44,10 +52,13 @@ class BackgroundWorker {
     }, 2_000);
     this.pollTimer.unref();
 
-    // Scheduler tick every 60 seconds (enqueues periodic maintenance)
+    // Scheduler tick every 30 seconds (digests, 2h/30m/5m event reminders, maintenance)
     this.cronTimer = setInterval(() => {
       this.scheduleMaintenance();
-    }, 60_000);
+      for (const hook of periodicHooks) {
+        void hook().catch((err) => console.error("[worker] Periodic hook error:", err));
+      }
+    }, 30_000);
     this.cronTimer.unref();
 
     // Run an initial tick immediately

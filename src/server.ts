@@ -10,6 +10,9 @@ import { ensureBrandingInitialized } from "./modules/branding/service";
 import { registerInboundMailJob } from "./modules/mail/inbound";
 import { registerOutboundMailJob } from "./modules/mail/outbound";
 import { startSmtpInboundServer, stopSmtpInboundServer } from "./modules/mail/smtp-listener";
+import { ensureVapidKeys } from "./modules/notifications/vapid";
+import { runNotificationSchedulerTick } from "./modules/notifications/scheduler";
+import { registerPeriodicHook } from "./modules/jobs/worker";
 
 async function boot() {
   const config = getConfig();
@@ -27,12 +30,16 @@ async function boot() {
     );
   }
 
-  // 2. Seed branding defaults from /data/branding.json or env vars if needed
+  // 2. Seed branding defaults & ensure VAPID Web Push keys exist
   ensureBrandingInitialized();
+  ensureVapidKeys();
 
-  // 3. Register mail job handlers & start in-process DB-backed background job runner
+  // 3. Register mail job handlers, 30s notification scheduler & start worker
   registerInboundMailJob();
   registerOutboundMailJob();
+  registerPeriodicHook(async () => {
+    await runNotificationSchedulerTick();
+  });
   backgroundWorker.start();
   console.log("[workgrid] Background job worker & scheduler started");
 
