@@ -1,0 +1,362 @@
+import { sqliteTable, text, integer, index, uniqueIndex, primaryKey } from "drizzle-orm/sqlite-core";
+
+export const users = sqliteTable("users", {
+  id: text("id").primaryKey(),
+  email: text("email").notNull().unique(),
+  displayName: text("display_name").notNull(),
+  passwordHash: text("password_hash").notNull(),
+  role: text("role", { enum: ["admin", "user"] })
+    .notNull()
+    .default("user"),
+  timeZone: text("time_zone").notNull().default("UTC"),
+  locale: text("locale").notNull().default("en"),
+  avatarKey: text("avatar_key"),
+  totpSecretEnc: text("totp_secret_enc"),
+  totpEnabled: integer("totp_enabled", { mode: "boolean" }).notNull().default(false),
+  recoveryCodesHash: text("recovery_codes_hash"), // JSON array of SHA-256 hashes
+  disabled: integer("disabled", { mode: "boolean" }).notNull().default(false),
+  createdAt: integer("created_at").notNull(),
+  updatedAt: integer("updated_at").notNull(),
+});
+
+export const sessions = sqliteTable(
+  "sessions",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    tokenHash: text("token_hash").notNull().unique(),
+    ip: text("ip").notNull(),
+    userAgent: text("user_agent").notNull().default(""),
+    lastVerifiedAt: integer("last_verified_at").notNull(), // For 5-min step-up auth
+    expiresAt: integer("expires_at").notNull(),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => [index("idx_sessions_user_id").on(t.userId), index("idx_sessions_expires_at").on(t.expiresAt)],
+);
+
+export const passkeys = sqliteTable(
+  "passkeys",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    credentialId: text("credential_id").notNull().unique(),
+    publicKey: text("public_key").notNull(), // base64url encoded Uint8Array
+    counter: integer("counter").notNull().default(0),
+    transportsJson: text("transports_json").notNull().default("[]"),
+    name: text("name").notNull(),
+    createdAt: integer("created_at").notNull(),
+    lastUsedAt: integer("last_used_at"),
+  },
+  (t) => [index("idx_passkeys_user_id").on(t.userId)],
+);
+
+export const apiKeys = sqliteTable(
+  "api_keys",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    keyPrefix: text("key_prefix").notNull(),
+    keyHash: text("key_hash").notNull().unique(),
+    scopesJson: text("scopes_json").notNull().default("[]"),
+    mailboxIdsJson: text("mailbox_ids_json"),
+    lastUsedAt: integer("last_used_at"),
+    expiresAt: integer("expires_at"),
+    revokedAt: integer("revoked_at"),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => [index("idx_api_keys_user_id").on(t.userId)],
+);
+
+export const brandingSettings = sqliteTable("branding_settings", {
+  id: text("id").primaryKey(), // always 'default'
+  appName: text("app_name").notNull().default("WorkGrid"),
+  tagline: text("tagline").notNull().default("Your self-hosted workspace"),
+  accentColor: text("accent_color").notNull().default("#2563eb"),
+  logoKey: text("logo_key"),
+  darkLogoKey: text("dark_logo_key"),
+  iconKey: text("icon_key"),
+  footerText: text("footer_text").notNull().default(""),
+  supportUrl: text("support_url").notNull().default(""),
+  updatedAt: integer("updated_at").notNull(),
+});
+
+export const auditLogs = sqliteTable(
+  "audit_logs",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").references(() => users.id, { onDelete: "set null" }),
+    actorType: text("actor_type", { enum: ["user", "api_key", "system", "anonymous"] }).notNull(),
+    action: text("action").notNull(),
+    targetType: text("target_type"),
+    targetId: text("target_id"),
+    ip: text("ip").notNull(),
+    metadataJson: text("metadata_json").notNull().default("{}"),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => [
+    index("idx_audit_logs_created_at").on(t.createdAt),
+    index("idx_audit_logs_user_id").on(t.userId),
+  ],
+);
+
+export const backgroundJobs = sqliteTable(
+  "background_jobs",
+  {
+    id: text("id").primaryKey(),
+    type: text("type").notNull(),
+    payloadJson: text("payload_json").notNull().default("{}"),
+    status: text("status", { enum: ["pending", "running", "done", "failed"] })
+      .notNull()
+      .default("pending"),
+    runAt: integer("run_at").notNull(),
+    attempts: integer("attempts").notNull().default(0),
+    maxAttempts: integer("max_attempts").notNull().default(5),
+    lastError: text("last_error"),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (t) => [index("idx_background_jobs_status_run_at").on(t.status, t.runAt)],
+);
+
+export type UserRow = typeof users.$inferSelect;
+export type SessionRow = typeof sessions.$inferSelect;
+export type PasskeyRow = typeof passkeys.$inferSelect;
+export type ApiKeyRow = typeof apiKeys.$inferSelect;
+export type BrandingRow = typeof brandingSettings.$inferSelect;
+export type AuditLogRow = typeof auditLogs.$inferSelect;
+export type BackgroundJobRow = typeof backgroundJobs.$inferSelect;
+
+// ========================
+// Phase 1: Mail & Contacts
+// ========================
+
+export const domains = sqliteTable("domains", {
+  id: text("id").primaryKey(),
+  hostname: text("hostname").notNull().unique(),
+  status: text("status", { enum: ["pending", "active", "disabled"] })
+    .notNull()
+    .default("pending"),
+  receivingMode: text("receiving_mode", { enum: ["smtp", "relay", "resend", "ses"] })
+    .notNull()
+    .default("relay"),
+  sendingMode: text("sending_mode", { enum: ["smtp", "resend", "ses"] })
+    .notNull()
+    .default("smtp"),
+  dkimSelector: text("dkim_selector").notNull().default("workgrid"),
+  dkimPrivateKeyEnc: text("dkim_private_key_enc"),
+  dkimPublicKey: text("dkim_public_key"),
+  createdAt: integer("created_at").notNull(),
+});
+
+export const mailboxes = sqliteTable(
+  "mailboxes",
+  {
+    id: text("id").primaryKey(),
+    domainId: text("domain_id")
+      .notNull()
+      .references(() => domains.id, { onDelete: "cascade" }),
+    ownerUserId: text("owner_user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    localPart: text("local_part").notNull(),
+    displayName: text("display_name").notNull(),
+    type: text("type", { enum: ["personal", "shared"] })
+      .notNull()
+      .default("personal"),
+    signatureHtml: text("signature_html").notNull().default(""),
+    autoReplyJson: text("auto_reply_json"),
+    disabled: integer("disabled", { mode: "boolean" }).notNull().default(false),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => [
+    uniqueIndex("uq_mailboxes_domain_local").on(t.domainId, t.localPart),
+    index("idx_mailboxes_owner").on(t.ownerUserId),
+  ],
+);
+
+export const mailboxMembers = sqliteTable(
+  "mailbox_members",
+  {
+    mailboxId: text("mailbox_id")
+      .notNull()
+      .references(() => mailboxes.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    role: text("role", { enum: ["owner", "editor", "viewer"] })
+      .notNull()
+      .default("editor"),
+  },
+  (t) => [primaryKey({ columns: [t.mailboxId, t.userId] })],
+);
+
+export const mailboxAliases = sqliteTable(
+  "mailbox_aliases",
+  {
+    id: text("id").primaryKey(),
+    mailboxId: text("mailbox_id")
+      .notNull()
+      .references(() => mailboxes.id, { onDelete: "cascade" }),
+    domainId: text("domain_id")
+      .notNull()
+      .references(() => domains.id, { onDelete: "cascade" }),
+    localPart: text("local_part").notNull(),
+    label: text("label").notNull().default(""),
+    isMasked: integer("is_masked", { mode: "boolean" }).notNull().default(false),
+    enabled: integer("enabled", { mode: "boolean" }).notNull().default(true),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => [uniqueIndex("uq_aliases_domain_local").on(t.domainId, t.localPart)],
+);
+
+export const folders = sqliteTable(
+  "folders",
+  {
+    id: text("id").primaryKey(),
+    mailboxId: text("mailbox_id")
+      .notNull()
+      .references(() => mailboxes.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    color: text("color").notNull().default("#64748b"),
+    sortOrder: integer("sort_order").notNull().default(0),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => [uniqueIndex("uq_folders_mailbox_name").on(t.mailboxId, t.name)],
+);
+
+export const messages = sqliteTable(
+  "messages",
+  {
+    id: text("id").primaryKey(),
+    mailboxId: text("mailbox_id")
+      .notNull()
+      .references(() => mailboxes.id, { onDelete: "cascade" }),
+    direction: text("direction", { enum: ["inbound", "outbound"] }).notNull(),
+    status: text("status", {
+      enum: ["received", "sent", "draft", "scheduled", "spam", "trash", "archived"],
+    }).notNull(),
+    folderId: text("folder_id").references(() => folders.id, { onDelete: "set null" }),
+    threadId: text("thread_id").notNull(),
+    providerMessageId: text("provider_message_id"),
+    inReplyTo: text("in_reply_to"),
+    referencesJson: text("references_json").notNull().default("[]"),
+    fromAddr: text("from_addr").notNull(),
+    toAddr: text("to_addr").notNull(),
+    ccAddr: text("cc_addr").notNull().default(""),
+    bccAddr: text("bcc_addr").notNull().default(""),
+    replyTo: text("reply_to").notNull().default(""),
+    subject: text("subject").notNull().default(""),
+    snippet: text("snippet").notNull().default(""),
+    textBody: text("text_body").notNull().default(""),
+    htmlBody: text("html_body").notNull().default(""),
+    rawBlobKey: text("raw_blob_key"),
+    isRead: integer("is_read", { mode: "boolean" }).notNull().default(false),
+    isStarred: integer("is_starred", { mode: "boolean" }).notNull().default(false),
+    snoozedUntil: integer("snoozed_until"),
+    spamScore: integer("spam_score").notNull().default(0),
+    spamVerdict: text("spam_verdict", { enum: ["inbox", "spam"] })
+      .notNull()
+      .default("inbox"),
+    spamSignalsJson: text("spam_signals_json").notNull().default("[]"),
+    scheduledAt: integer("scheduled_at"),
+    trashedAt: integer("trashed_at"),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => [
+    index("idx_messages_mailbox_status_created").on(t.mailboxId, t.status, t.createdAt),
+    index("idx_messages_mailbox_thread").on(t.mailboxId, t.threadId),
+    index("idx_messages_provider_id").on(t.providerMessageId),
+  ],
+);
+
+export const messageAttachments = sqliteTable(
+  "message_attachments",
+  {
+    id: text("id").primaryKey(),
+    messageId: text("message_id")
+      .notNull()
+      .references(() => messages.id, { onDelete: "cascade" }),
+    filename: text("filename").notNull(),
+    contentType: text("content_type").notNull(),
+    sizeBytes: integer("size_bytes").notNull(),
+    contentId: text("content_id"),
+    disposition: text("disposition", { enum: ["attachment", "inline"] })
+      .notNull()
+      .default("attachment"),
+    blobKey: text("blob_key").notNull(),
+  },
+  (t) => [index("idx_attachments_message_id").on(t.messageId)],
+);
+
+export const routingRules = sqliteTable(
+  "routing_rules",
+  {
+    id: text("id").primaryKey(),
+    scope: text("scope", { enum: ["domain", "mailbox"] }).notNull(),
+    domainId: text("domain_id").references(() => domains.id, { onDelete: "cascade" }),
+    mailboxId: text("mailbox_id").references(() => mailboxes.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    enabled: integer("enabled", { mode: "boolean" }).notNull().default(true),
+    priority: integer("priority").notNull().default(100),
+    matchField: text("match_field", {
+      enum: ["to", "from", "subject", "header", "catch_all"],
+    }).notNull(),
+    matchOperator: text("match_operator", {
+      enum: ["equals", "contains", "ends_with", "starts_with", "wildcard"],
+    }).notNull(),
+    matchValue: text("match_value").notNull(),
+    action: text("action", {
+      enum: ["store", "folder", "forward", "spam", "trash", "reject"],
+    }).notNull(),
+    targetMailboxId: text("target_mailbox_id").references(() => mailboxes.id, {
+      onDelete: "set null",
+    }),
+    targetFolderId: text("target_folder_id").references(() => folders.id, {
+      onDelete: "set null",
+    }),
+    forwardTo: text("forward_to"),
+    keepCopy: integer("keep_copy", { mode: "boolean" }).notNull().default(true),
+    rejectReason: text("reject_reason"),
+    matchCount: integer("match_count").notNull().default(0),
+    lastMatchedAt: integer("last_matched_at"),
+  },
+  (t) => [
+    index("idx_routing_rules_domain").on(t.domainId, t.priority),
+    index("idx_routing_rules_mailbox").on(t.mailboxId, t.priority),
+  ],
+);
+
+export const contacts = sqliteTable(
+  "contacts",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    email: text("email").notNull(),
+    name: text("name").notNull().default(""),
+    company: text("company").notNull().default(""),
+    phone: text("phone").notNull().default(""),
+    notes: text("notes").notNull().default(""),
+    isBlocked: integer("is_blocked", { mode: "boolean" }).notNull().default(false),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (t) => [uniqueIndex("uq_contacts_user_email").on(t.userId, t.email)],
+);
+
+export type DomainRow = typeof domains.$inferSelect;
+export type MailboxRow = typeof mailboxes.$inferSelect;
+export type MailboxAliasRow = typeof mailboxAliases.$inferSelect;
+export type FolderRow = typeof folders.$inferSelect;
+export type MessageRow = typeof messages.$inferSelect;
+export type MessageAttachmentRow = typeof messageAttachments.$inferSelect;
+export type RoutingRuleRow = typeof routingRules.$inferSelect;
+export type ContactRow = typeof contacts.$inferSelect;

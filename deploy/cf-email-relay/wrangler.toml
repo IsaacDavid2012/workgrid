@@ -1,0 +1,9 @@
+name = "workgrid-email-relay"
+main = "worker.js"
+compatibility_date = "2025-01-01"
+
+[vars]
+# Public URL of your WorkGrid instance (e.g. via Cloudflare Tunnel)
+WORKGRID_URL = "https://mail.yourdomain.com"
+
+# Set secret via: wrangler secret put INBOUND_WEBHOOK_SECRET

@@ -1,0 +1,37 @@
+services:
+  workgrid:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: workgrid:local
+    container_name: workgrid
+    restart: unless-stopped
+    ports:
+      - "${HOST_BIND:-127.0.0.1}:${HOST_PORT:-3000}:3000"
+    environment:
+      APP_URL: ${APP_URL:-http://localhost:3000}
+      PORT: 3000
+      HOSTNAME: 0.0.0.0
+      DATA_DIR: /data
+      TRUST_PROXY: ${TRUST_PROXY:-0}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef}
+      BRAND_NAME: ${BRAND_NAME:-WorkGrid}
+      BRAND_TAGLINE: ${BRAND_TAGLINE:-Your self-hosted workspace}
+      BRAND_ACCENT_COLOR: ${BRAND_ACCENT_COLOR:-#2563eb}
+      SMTP_INBOUND_PORT: ${SMTP_INBOUND_PORT:-0}
+      INBOUND_WEBHOOK_SECRET: ${INBOUND_WEBHOOK_SECRET:-}
+      SMTP_URL: ${SMTP_URL:-}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      SES_REGION: ${SES_REGION:-}
+      SES_ACCESS_KEY_ID: ${SES_ACCESS_KEY_ID:-}
+      SES_SECRET_ACCESS_KEY: ${SES_SECRET_ACCESS_KEY:-}
+    volumes:
+      - workgrid_data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  workgrid_data:
