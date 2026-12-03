@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 
@@ -43,7 +44,7 @@ export interface AppConfig {
 let cachedConfig: AppConfig | null = null;
 let fallbackDevKey: Buffer | null = null;
 
-function resolveEncryptionKey(): Buffer {
+function resolveEncryptionKey(dataDir: string): Buffer {
   const raw = process.env.ENCRYPTION_KEY?.trim();
   if (raw) {
     if (/^[0-9a-fA-F]{64}$/.test(raw)) {
@@ -53,9 +54,18 @@ function resolveEncryptionKey(): Buffer {
     return crypto.createHash("sha256").update(raw, "utf8").digest();
   }
   if (process.env.NODE_ENV === "production") {
-    throw new Error(
-      "ENCRYPTION_KEY environment variable is required in production (generate with: openssl rand -hex 32)",
-    );
+    const keyFile = path.join(dataDir, ".master.key");
+    if (fs.existsSync(keyFile)) {
+      const saved = fs.readFileSync(keyFile, "utf8").trim();
+      if (/^[0-9a-fA-F]{64}$/.test(saved)) {
+        return Buffer.from(saved, "hex");
+      }
+    }
+    fs.mkdirSync(dataDir, { recursive: true });
+    const generatedHex = crypto.randomBytes(32).toString("hex");
+    fs.writeFileSync(keyFile, `${generatedHex}\n`, { mode: 0o600 });
+    console.log(`[workgrid] Auto-generated master encryption key at ${keyFile}`);
+    return Buffer.from(generatedHex, "hex");
   }
   if (!fallbackDevKey) {
     // Stable dev/test fallback so restarts in local dev don't invalidate encrypted secrets
@@ -86,7 +96,7 @@ export function getConfig(): AppConfig {
     blobsDir: path.join(dataDir, "blobs"),
     backupsDir: path.join(dataDir, "backups"),
     trustProxy: process.env.TRUST_PROXY === "1" || process.env.TRUST_PROXY === "true",
-    encryptionKey: resolveEncryptionKey(),
+    encryptionKey: resolveEncryptionKey(dataDir),
     brandDefaults: {
       appName: process.env.BRAND_NAME?.trim() || "WorkGrid",
       tagline: process.env.BRAND_TAGLINE?.trim() || "Your self-hosted workspace",

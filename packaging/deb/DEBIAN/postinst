@@ -1,0 +1,116 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+CONFIG_DIR="/etc/workgrid"
+DATA_DIR="/var/lib/workgrid"
+ENV_FILE="$CONFIG_DIR/workgrid.env"
+COMPOSE_FILE="$CONFIG_DIR/docker-compose.yml"
+CADDY_FILE="$CONFIG_DIR/Caddyfile"
+
+mkdir -p "$CONFIG_DIR" "$DATA_DIR/data" "$DATA_DIR/caddy_data" "$DATA_DIR/caddy_config"
+chmod 700 "$CONFIG_DIR"
+
+# 1. Install Docker automatically if not present
+if ! command -v docker >/dev/null 2>&1; then
+  echo "[workgrid] Docker not found. Installing Docker Engine automatically..."
+  if curl -fsSL https://get.docker.com | sh; then
+    systemctl enable --now docker >/dev/null 2>&1 || true
+    echo "[workgrid] Docker installed successfully."
+  else
+    echo "[workgrid] WARNING: Could not auto-install Docker (offline or restricted network)." >&2
+    echo "[workgrid] Run 'sudo workgrid install-docker' once network is available." >&2
+  fi
+fi
+
+# 2. Auto-generate /etc/workgrid/workgrid.env on first install
+if [ ! -f "$ENV_FILE" ]; then
+  ENC_KEY="$(openssl rand -hex 32)"
+  DEFAULT_IMAGE="${WORKGRID_IMAGE:-ghcr.io/isaacdavid2012/workgrid:latest}"
+  # If a local image already exists on this machine, default to it for instant local testing
+  if command -v docker >/dev/null 2>&1 && docker image inspect workgrid:local >/dev/null 2>&1; then
+    DEFAULT_IMAGE="workgrid:local"
+  fi
+  cat > "$ENV_FILE" <<EOF
+# WorkGrid Production Configuration (managed by /usr/bin/workgrid)
+WORKGRID_IMAGE=${DEFAULT_IMAGE}
+WORKGRID_DOMAIN=
+APP_URL=http://127.0.0.1:3090
+HOST_BIND=0.0.0.0
+HOST_PORT=3090
+TRUST_PROXY=0
+ENCRYPTION_KEY=${ENC_KEY}
+EOF
+  chmod 600 "$ENV_FILE"
+fi
+
+# 3. Write docker-compose.yml (WorkGrid + optional Caddy auto-HTTPS profile)
+cat > "$COMPOSE_FILE" <<'EOF'
+services:
+  workgrid:
+    image: ${WORKGRID_IMAGE:-ghcr.io/isaacdavid2012/workgrid:latest}
+    container_name: workgrid-app
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,noexec,nosuid
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      HOSTNAME: "0.0.0.0"
+      DATA_DIR: /data
+      APP_URL: ${APP_URL:-http://127.0.0.1:3090}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY}
+      TRUST_PROXY: ${TRUST_PROXY:-0}
+    volumes:
+      - /var/lib/workgrid/data:/data
+    ports:
+      - "${HOST_BIND:-0.0.0.0}:${HOST_PORT:-3090}:3000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: workgrid-caddy
+    profiles: ["https"]
+    restart: unless-stopped
+    depends_on:
+      - workgrid
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - /etc/workgrid/Caddyfile:/etc/caddy/Caddyfile:ro
+      - /var/lib/workgrid/caddy_data:/data
+      - /var/lib/workgrid/caddy_config:/config
+EOF
+
+# 4. Reload systemd & enable service
+if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
+  systemctl daemon-reload >/dev/null 2>&1 || true
+  systemctl enable workgrid.service >/dev/null 2>&1 || true
+fi
+
+# 5. If WORKGRID_DOMAIN was provided in env during apt install, configure & start immediately
+if [ -n "${WORKGRID_DOMAIN:-}" ]; then
+  /usr/bin/workgrid domain "$WORKGRID_DOMAIN" || true
+else
+  echo ""
+  echo "================================================================="
+  echo "  WorkGrid package installed!"
+  echo ""
+  echo "  Finish setup in 10 seconds by running:"
+  echo "    sudo workgrid setup"
+  echo ""
+  echo "  Or set your domain directly:"
+  echo "    sudo workgrid domain workspace.yourdomain.com"
+  echo "================================================================="
+  echo ""
+fi

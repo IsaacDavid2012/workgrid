@@ -1,0 +1,11 @@
+Package: workgrid
+Version: __VERSION__
+Section: web
+Priority: optional
+Architecture: all
+Maintainer: WorkGrid <support@workgrid.local>
+Depends: curl, ca-certificates, gnupg, openssl
+Homepage: https://github.com/IsaacDavid2012/workgrid
+Description: WorkGrid self-hosted single-container workspace (Mail, Calendar, Booking, Notes, RSS, Drive)
+ WorkGrid installs Docker (if not present), configures automatic HTTPS via Caddy
+ for your custom domain, and runs the full 6-in-1 WorkGrid workspace managed by systemd.

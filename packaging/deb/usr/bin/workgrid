@@ -1,0 +1,199 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+CONFIG_DIR="/etc/workgrid"
+ENV_FILE="$CONFIG_DIR/workgrid.env"
+COMPOSE_FILE="$CONFIG_DIR/docker-compose.yml"
+CADDY_FILE="$CONFIG_DIR/Caddyfile"
+
+require_root() {
+  if [ "$(id -u)" -ne 0 ]; then
+    echo "Please run with sudo: sudo workgrid $*" >&2
+    exit 1
+  fi
+}
+
+load_env() {
+  if [ -f "$ENV_FILE" ]; then
+    set -a
+    # shellcheck disable=SC1090
+    source "$ENV_FILE"
+    set +a
+  fi
+}
+
+set_env_var() {
+  local key="$1"
+  local val="$2"
+  if grep -q "^${key}=" "$ENV_FILE" 2>/dev/null; then
+    sed -i "s|^${key}=.*|${key}=${val}|" "$ENV_FILE"
+  else
+    echo "${key}=${val}" >> "$ENV_FILE"
+  fi
+}
+
+compose_cmd() {
+  load_env
+  local args=(-f "$COMPOSE_FILE" --env-file "$ENV_FILE")
+  if [ -n "${WORKGRID_DOMAIN:-}" ]; then
+    args+=(--profile https)
+  fi
+  docker compose "${args[@]}" "$@"
+}
+
+install_docker() {
+  if command -v docker >/dev/null 2>&1; then
+    echo "[workgrid] Docker is already installed: $(docker --version)"
+    return 0
+  fi
+  echo "[workgrid] Installing Docker Engine..."
+  curl -fsSL https://get.docker.com | sh
+  systemctl enable --now docker >/dev/null 2>&1 || true
+  echo "[workgrid] Docker installed."
+}
+
+configure_domain() {
+  local domain="$1"
+  domain="$(echo "$domain" | sed -E 's|^https?://||; s|/.*$||; s/[[:space:]]//g' | tr '[:upper:]' '[:lower:]')"
+
+  if [ -n "$domain" ]; then
+    set_env_var "WORKGRID_DOMAIN" "$domain"
+    set_env_var "APP_URL" "https://${domain}"
+    set_env_var "HOST_BIND" "127.0.0.1"
+    set_env_var "HOST_PORT" "3090"
+    set_env_var "TRUST_PROXY" "1"
+
+    cat > "$CADDY_FILE" <<EOF
+${domain} {
+    encode gzip zstd
+    reverse_proxy workgrid:3000
+}
+EOF
+    echo "[workgrid] Configured automatic HTTPS for https://${domain}"
+  else
+    local port="${2:-3090}"
+    local lan_ip
+    lan_ip="$(hostname -I 2>/dev/null | awk '{print $1}')"
+    lan_ip="${lan_ip:-127.0.0.1}"
+
+    set_env_var "WORKGRID_DOMAIN" ""
+    set_env_var "APP_URL" "http://${lan_ip}:${port}"
+    set_env_var "HOST_BIND" "0.0.0.0"
+    set_env_var "HOST_PORT" "$port"
+    set_env_var "TRUST_PROXY" "0"
+    rm -f "$CADDY_FILE"
+    echo "[workgrid] Configured local/IP mode on http://${lan_ip}:${port}"
+  fi
+}
+
+wait_healthy() {
+  load_env
+  local port="${HOST_PORT:-3090}"
+  echo -n "[workgrid] Waiting for WorkGrid to become healthy"
+  for _ in $(seq 1 30); do
+    if curl -fsS "http://127.0.0.1:${port}/api/health" >/dev/null 2>&1; then
+      echo " OK!"
+      return 0
+    fi
+    echo -n "."
+    sleep 1
+  done
+  echo ""
+  echo "[workgrid] Container is starting—check logs with: sudo workgrid logs"
+}
+
+cmd="${1:-help}"
+shift || true
+
+case "$cmd" in
+  install-docker)
+    require_root install-docker
+    install_docker
+    ;;
+
+  setup)
+    require_root setup
+    install_docker
+    echo ""
+    echo "=== WorkGrid Guided Setup ==="
+    echo "Point an A record for your domain to this server's IP before entering it."
+    read -r -p "Enter your domain (e.g. workspace.mycompany.com) [leave blank for IP mode]: " DOMAIN_INPUT
+    if [ -n "$DOMAIN_INPUT" ]; then
+      configure_domain "$DOMAIN_INPUT"
+    else
+      read -r -p "Port for IP mode [3090]: " PORT_INPUT
+      PORT_INPUT="${PORT_INPUT:-3090}"
+      configure_domain "" "$PORT_INPUT"
+    fi
+    compose_cmd up -d
+    wait_healthy
+    load_env
+    echo ""
+    echo "================================================================="
+    echo "  WorkGrid is live!"
+    echo "  Open in your browser: ${APP_URL}/setup"
+    echo "  Marketing & features: ${APP_URL}/welcome"
+    echo "================================================================="
+    ;;
+
+  domain)
+    require_root domain "$@"
+    install_docker
+    configure_domain "${1:-}" "${2:-3090}"
+    compose_cmd up -d
+    wait_healthy
+    load_env
+    echo "[workgrid] Live at: ${APP_URL}/setup"
+    ;;
+
+  _start)
+    require_root _start
+    compose_cmd up -d
+    ;;
+
+  _stop)
+    require_root _stop
+    compose_cmd down
+    ;;
+
+  restart)
+    require_root restart
+    compose_cmd up -d --force-recreate
+    wait_healthy
+    ;;
+
+  update)
+    require_root update
+    compose_cmd pull
+    compose_cmd up -d
+    wait_healthy
+    ;;
+
+  status)
+    load_env
+    echo "APP_URL: ${APP_URL:-unset}"
+    echo "DOMAIN:  ${WORKGRID_DOMAIN:-none (IP mode)}"
+    echo "IMAGE:   ${WORKGRID_IMAGE:-unset}"
+    compose_cmd ps
+    ;;
+
+  logs)
+    compose_cmd logs -f --tail 100
+    ;;
+
+  *)
+    cat <<'EOF'
+WorkGrid CLI — Dummy-proof self-hosted workspace manager
+
+Usage:
+  sudo workgrid setup                    Interactive domain & HTTPS setup wizard
+  sudo workgrid domain <host>            Set custom domain with automatic HTTPS SSL
+  sudo workgrid domain "" [port]         Switch to local IP mode (default port 3090)
+  sudo workgrid status                   Show container status and live URL
+  sudo workgrid logs                     Stream live container logs
+  sudo workgrid restart                  Restart WorkGrid containers
+  sudo workgrid update                   Pull latest image and restart safely
+  sudo workgrid install-docker           Install Docker Engine if missing
+EOF
+    ;;
+esac

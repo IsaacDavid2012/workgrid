@@ -1,0 +1,16 @@
+[Unit]
+Description=WorkGrid Self-Hosted Workspace
+After=network-online.target docker.service
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=/etc/workgrid
+ExecStart=/usr/bin/workgrid _start
+ExecStop=/usr/bin/workgrid _stop
+TimeoutStartSec=300
+
+[Install]
+WantedBy=multi-user.target
