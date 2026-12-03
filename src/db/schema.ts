@@ -525,3 +525,187 @@ export type BookingRow = typeof bookings.$inferSelect;
 export type PushSubscriptionRow = typeof pushSubscriptions.$inferSelect;
 export type NotificationPrefRow = typeof notificationPrefs.$inferSelect;
 export type NotificationRow = typeof notifications.$inferSelect;
+
+// ==============================================
+// Phase 3: Notes & RSS Feeds
+// ==============================================
+
+export const noteFolders = sqliteTable(
+  "note_folders",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    parentId: text("parent_id"),
+    name: text("name").notNull(),
+    icon: text("icon").notNull().default("folder"),
+    sortOrder: integer("sort_order").notNull().default(0),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => [index("idx_note_folders_user").on(t.userId)],
+);
+
+export const notes = sqliteTable(
+  "notes",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    folderId: text("folder_id").references(() => noteFolders.id, { onDelete: "set null" }),
+    title: text("title").notNull().default("Untitled"),
+    contentMd: text("content_md").notNull().default(""),
+    isPinned: integer("is_pinned", { mode: "boolean" }).notNull().default(false),
+    isArchived: integer("is_archived", { mode: "boolean" }).notNull().default(false),
+    isTrashed: integer("is_trashed", { mode: "boolean" }).notNull().default(false),
+    sourceUrl: text("source_url"),
+    sourceRssItemId: text("source_rss_item_id"),
+    shareToken: text("share_token").unique(),
+    shareExpiresAt: integer("share_expires_at"),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (t) => [
+    index("idx_notes_user_folder_pinned_updated").on(
+      t.userId,
+      t.folderId,
+      t.isPinned,
+      t.updatedAt,
+    ),
+  ],
+);
+
+export const noteTags = sqliteTable(
+  "note_tags",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    color: text("color").notNull().default("#2563eb"),
+  },
+  (t) => [uniqueIndex("uq_note_tags_user_name").on(t.userId, t.name)],
+);
+
+export const noteTagLinks = sqliteTable(
+  "note_tag_links",
+  {
+    noteId: text("note_id")
+      .notNull()
+      .references(() => notes.id, { onDelete: "cascade" }),
+    tagId: text("tag_id")
+      .notNull()
+      .references(() => noteTags.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.noteId, t.tagId] })],
+);
+
+export const noteRevisions = sqliteTable(
+  "note_revisions",
+  {
+    id: text("id").primaryKey(),
+    noteId: text("note_id")
+      .notNull()
+      .references(() => notes.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    contentMd: text("content_md").notNull(),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => [index("idx_note_revisions_note_created").on(t.noteId, t.createdAt)],
+);
+
+export const noteAttachments = sqliteTable(
+  "note_attachments",
+  {
+    id: text("id").primaryKey(),
+    noteId: text("note_id")
+      .notNull()
+      .references(() => notes.id, { onDelete: "cascade" }),
+    filename: text("filename").notNull(),
+    contentType: text("content_type").notNull(),
+    sizeBytes: integer("size_bytes").notNull(),
+    blobKey: text("blob_key").notNull(),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => [index("idx_note_attachments_note").on(t.noteId)],
+);
+
+export const rssFolders = sqliteTable(
+  "rss_folders",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    sortOrder: integer("sort_order").notNull().default(0),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => [uniqueIndex("uq_rss_folders_user_name").on(t.userId, t.name)],
+);
+
+export const rssFeeds = sqliteTable(
+  "rss_feeds",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    folderId: text("folder_id").references(() => rssFolders.id, { onDelete: "set null" }),
+    title: text("title").notNull(),
+    feedUrl: text("feed_url").notNull(),
+    siteUrl: text("site_url").notNull().default(""),
+    iconUrl: text("icon_url"),
+    etag: text("etag"),
+    lastModified: text("last_modified"),
+    fetchIntervalMin: integer("fetch_interval_min").notNull().default(30),
+    lastFetchedAt: integer("last_fetched_at"),
+    lastError: text("last_error"),
+    errorCount: integer("error_count").notNull().default(0),
+    active: integer("active", { mode: "boolean" }).notNull().default(true),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => [uniqueIndex("uq_rss_feeds_user_url").on(t.userId, t.feedUrl)],
+);
+
+export const rssItems = sqliteTable(
+  "rss_items",
+  {
+    id: text("id").primaryKey(),
+    feedId: text("feed_id")
+      .notNull()
+      .references(() => rssFeeds.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    guid: text("guid").notNull(),
+    url: text("url").notNull().default(""),
+    title: text("title").notNull(),
+    author: text("author").notNull().default(""),
+    summaryHtml: text("summary_html").notNull().default(""),
+    contentHtml: text("content_html").notNull().default(""),
+    fullTextHtml: text("full_text_html"),
+    imageUrl: text("image_url"),
+    publishedAt: integer("published_at").notNull(),
+    isRead: integer("is_read", { mode: "boolean" }).notNull().default(false),
+    isStarred: integer("is_starred", { mode: "boolean" }).notNull().default(false),
+    savedNoteId: text("saved_note_id").references(() => notes.id, { onDelete: "set null" }),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => [
+    uniqueIndex("uq_rss_items_feed_guid").on(t.feedId, t.guid),
+    index("idx_rss_items_user_read_pub").on(t.userId, t.isRead, t.publishedAt),
+    index("idx_rss_items_feed_pub").on(t.feedId, t.publishedAt),
+  ],
+);
+
+export type NoteFolderRow = typeof noteFolders.$inferSelect;
+export type NoteRow = typeof notes.$inferSelect;
+export type NoteTagRow = typeof noteTags.$inferSelect;
+export type NoteRevisionRow = typeof noteRevisions.$inferSelect;
+export type NoteAttachmentRow = typeof noteAttachments.$inferSelect;
+export type RssFolderRow = typeof rssFolders.$inferSelect;
+export type RssFeedRow = typeof rssFeeds.$inferSelect;
+export type RssItemRow = typeof rssItems.$inferSelect;

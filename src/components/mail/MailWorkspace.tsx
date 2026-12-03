@@ -590,6 +590,22 @@ export function MailWorkspace() {
                   <>
                     <button
                       type="button"
+                      onClick={async () => {
+                        const res = await fetch(`/api/v1/messages/${selectedSummary.id}/save-to-note`, {
+                          method: "POST",
+                        });
+                        if (res.ok) {
+                          const d = await res.json();
+                          window.location.href = `/notes?id=${d.noteId}`;
+                        }
+                      }}
+                      title="Save email to Notes"
+                      className="rounded-lg p-1.5 text-[var(--fg-muted)] hover:bg-[var(--bg-elevated)]"
+                    >
+                      <FileEdit className="h-4 w-4" />
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => void updateMessage(selectedSummary.id, { status: "archived" })}
                       title="Archive (e)"
                       className="rounded-lg p-1.5 text-[var(--fg-muted)] hover:bg-[var(--bg-elevated)]"

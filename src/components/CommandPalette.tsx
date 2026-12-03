@@ -51,10 +51,57 @@ export function CommandPalette({
   const inputRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
   const [selectedIdx, setSelectedIdx] = useState(0);
+  const [searchHits, setSearchHits] = useState<PaletteItem[]>([]);
+
+  useEffect(() => {
+    const q = query.trim();
+    if (q.length < 2) {
+      setSearchHits([]);
+      return;
+    }
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch(`/api/v1/search?q=${encodeURIComponent(q)}`);
+        if (!res.ok) return;
+        const data = (await res.json()) as {
+          notes?: Array<{ id: string; title: string; href: string }>;
+          rss?: Array<{ id: string; title: string; href: string }>;
+          mail?: Array<{ id: string; title: string; href: string }>;
+        };
+        const hits: PaletteItem[] = [
+          ...(data.notes ?? []).map((n) => ({
+            id: `note:${n.id}`,
+            label: n.title,
+            section: "Note",
+            href: n.href,
+            icon: FileText,
+          })),
+          ...(data.rss ?? []).map((r) => ({
+            id: `rss:${r.id}`,
+            label: r.title,
+            section: "RSS",
+            href: r.href,
+            icon: Rss,
+          })),
+          ...(data.mail ?? []).map((m) => ({
+            id: `mail:${m.id}`,
+            label: m.title,
+            section: "Mail",
+            href: m.href,
+            icon: Mail,
+          })),
+        ];
+        setSearchHits(hits);
+      } catch {
+        // ignore search errors
+      }
+    }, 150);
+    return () => clearTimeout(timer);
+  }, [query]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return ITEMS.filter((item) => {
+    const navMatches = ITEMS.filter((item) => {
       if (item.adminOnly && !isAdmin) return false;
       if (!q) return true;
       return (
@@ -62,7 +109,8 @@ export function CommandPalette({
         item.section.toLowerCase().includes(q)
       );
     });
-  }, [query, isAdmin]);
+    return [...searchHits, ...navMatches];
+  }, [query, isAdmin, searchHits]);
 
   useEffect(() => {
     const dialog = dialogRef.current;

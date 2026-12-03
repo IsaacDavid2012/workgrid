@@ -401,6 +401,170 @@ CREATE TABLE IF NOT EXISTS notifications (
 CREATE INDEX IF NOT EXISTS idx_notifications_user_created ON notifications(user_id, created_at DESC);
 `,
   },
+  {
+    id: "0004_phase3_notes_rss",
+    sql: `
+CREATE TABLE IF NOT EXISTS note_folders (
+  id TEXT PRIMARY KEY NOT NULL,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  parent_id TEXT REFERENCES note_folders(id) ON DELETE SET NULL,
+  name TEXT NOT NULL,
+  icon TEXT NOT NULL DEFAULT 'folder',
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_note_folders_user ON note_folders(user_id);
+
+CREATE TABLE IF NOT EXISTS notes (
+  id TEXT PRIMARY KEY NOT NULL,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  folder_id TEXT REFERENCES note_folders(id) ON DELETE SET NULL,
+  title TEXT NOT NULL DEFAULT 'Untitled',
+  content_md TEXT NOT NULL DEFAULT '',
+  is_pinned INTEGER NOT NULL DEFAULT 0,
+  is_archived INTEGER NOT NULL DEFAULT 0,
+  is_trashed INTEGER NOT NULL DEFAULT 0,
+  source_url TEXT,
+  source_rss_item_id TEXT,
+  share_token TEXT UNIQUE,
+  share_expires_at INTEGER,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_notes_user_folder_pinned_updated ON notes(user_id, folder_id, is_pinned DESC, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS note_tags (
+  id TEXT PRIMARY KEY NOT NULL,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  color TEXT NOT NULL DEFAULT '#2563eb',
+  UNIQUE(user_id, name)
+);
+
+CREATE TABLE IF NOT EXISTS note_tag_links (
+  note_id TEXT NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+  tag_id TEXT NOT NULL REFERENCES note_tags(id) ON DELETE CASCADE,
+  PRIMARY KEY (note_id, tag_id)
+);
+
+CREATE TABLE IF NOT EXISTS note_revisions (
+  id TEXT PRIMARY KEY NOT NULL,
+  note_id TEXT NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  content_md TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_note_revisions_note_created ON note_revisions(note_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS note_attachments (
+  id TEXT PRIMARY KEY NOT NULL,
+  note_id TEXT NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+  filename TEXT NOT NULL,
+  content_type TEXT NOT NULL,
+  size_bytes INTEGER NOT NULL,
+  blob_key TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_note_attachments_note ON note_attachments(note_id);
+
+CREATE TABLE IF NOT EXISTS rss_folders (
+  id TEXT PRIMARY KEY NOT NULL,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  UNIQUE(user_id, name)
+);
+
+CREATE TABLE IF NOT EXISTS rss_feeds (
+  id TEXT PRIMARY KEY NOT NULL,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  folder_id TEXT REFERENCES rss_folders(id) ON DELETE SET NULL,
+  title TEXT NOT NULL,
+  feed_url TEXT NOT NULL,
+  site_url TEXT NOT NULL DEFAULT '',
+  icon_url TEXT,
+  etag TEXT,
+  last_modified TEXT,
+  fetch_interval_min INTEGER NOT NULL DEFAULT 30,
+  last_fetched_at INTEGER,
+  last_error TEXT,
+  error_count INTEGER NOT NULL DEFAULT 0,
+  active INTEGER NOT NULL DEFAULT 1,
+  created_at INTEGER NOT NULL,
+  UNIQUE(user_id, feed_url)
+);
+
+CREATE TABLE IF NOT EXISTS rss_items (
+  id TEXT PRIMARY KEY NOT NULL,
+  feed_id TEXT NOT NULL REFERENCES rss_feeds(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  guid TEXT NOT NULL,
+  url TEXT NOT NULL DEFAULT '',
+  title TEXT NOT NULL,
+  author TEXT NOT NULL DEFAULT '',
+  summary_html TEXT NOT NULL DEFAULT '',
+  content_html TEXT NOT NULL DEFAULT '',
+  full_text_html TEXT,
+  image_url TEXT,
+  published_at INTEGER NOT NULL,
+  is_read INTEGER NOT NULL DEFAULT 0,
+  is_starred INTEGER NOT NULL DEFAULT 0,
+  saved_note_id TEXT REFERENCES notes(id) ON DELETE SET NULL,
+  created_at INTEGER NOT NULL,
+  UNIQUE(feed_id, guid)
+);
+CREATE INDEX IF NOT EXISTS idx_rss_items_user_read_pub ON rss_items(user_id, is_read, published_at DESC);
+CREATE INDEX IF NOT EXISTS idx_rss_items_feed_pub ON rss_items(feed_id, published_at DESC);
+
+-- Notes FTS5
+CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(
+  title,
+  content_md,
+  content='notes',
+  content_rowid='rowid'
+);
+
+CREATE TRIGGER IF NOT EXISTS notes_ai AFTER INSERT ON notes BEGIN
+  INSERT INTO notes_fts(rowid, title, content_md) VALUES (new.rowid, new.title, new.content_md);
+END;
+
+CREATE TRIGGER IF NOT EXISTS notes_ad AFTER DELETE ON notes BEGIN
+  INSERT INTO notes_fts(notes_fts, rowid, title, content_md) VALUES ('delete', old.rowid, old.title, old.content_md);
+END;
+
+CREATE TRIGGER IF NOT EXISTS notes_au AFTER UPDATE OF title, content_md ON notes BEGIN
+  INSERT INTO notes_fts(notes_fts, rowid, title, content_md) VALUES ('delete', old.rowid, old.title, old.content_md);
+  INSERT INTO notes_fts(rowid, title, content_md) VALUES (new.rowid, new.title, new.content_md);
+END;
+
+-- RSS Items FTS5
+CREATE VIRTUAL TABLE IF NOT EXISTS rss_items_fts USING fts5(
+  title,
+  summary_html,
+  full_text_html,
+  content='rss_items',
+  content_rowid='rowid'
+);
+
+CREATE TRIGGER IF NOT EXISTS rss_items_ai AFTER INSERT ON rss_items BEGIN
+  INSERT INTO rss_items_fts(rowid, title, summary_html, full_text_html)
+  VALUES (new.rowid, new.title, new.summary_html, COALESCE(new.full_text_html, ''));
+END;
+
+CREATE TRIGGER IF NOT EXISTS rss_items_ad AFTER DELETE ON rss_items BEGIN
+  INSERT INTO rss_items_fts(rss_items_fts, rowid, title, summary_html, full_text_html)
+  VALUES ('delete', old.rowid, old.title, old.summary_html, COALESCE(old.full_text_html, ''));
+END;
+
+CREATE TRIGGER IF NOT EXISTS rss_items_au AFTER UPDATE OF title, summary_html, full_text_html ON rss_items BEGIN
+  INSERT INTO rss_items_fts(rss_items_fts, rowid, title, summary_html, full_text_html)
+  VALUES ('delete', old.rowid, old.title, old.summary_html, COALESCE(old.full_text_html, ''));
+  INSERT INTO rss_items_fts(rowid, title, summary_html, full_text_html)
+  VALUES (new.rowid, new.title, new.summary_html, COALESCE(new.full_text_html, ''));
+END;
+`,
+  },
 ];
 
 export interface MigrateResult {

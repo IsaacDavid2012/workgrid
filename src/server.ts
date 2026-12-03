@@ -12,6 +12,7 @@ import { registerOutboundMailJob } from "./modules/mail/outbound";
 import { startSmtpInboundServer, stopSmtpInboundServer } from "./modules/mail/smtp-listener";
 import { ensureVapidKeys } from "./modules/notifications/vapid";
 import { runNotificationSchedulerTick } from "./modules/notifications/scheduler";
+import { registerRssJobs, scheduleDueRssFetches } from "./modules/rss/service";
 import { registerPeriodicHook } from "./modules/jobs/worker";
 
 async function boot() {
@@ -34,11 +35,17 @@ async function boot() {
   ensureBrandingInitialized();
   ensureVapidKeys();
 
-  // 3. Register mail job handlers, 30s notification scheduler & start worker
+  // 3. Register mail/rss job handlers, 30s notification & RSS scheduler & start worker
   registerInboundMailJob();
   registerOutboundMailJob();
+  registerRssJobs();
+  let lastRssPollAt = 0;
   registerPeriodicHook(async () => {
     await runNotificationSchedulerTick();
+    if (Date.now() - lastRssPollAt >= 5 * 60_000) {
+      lastRssPollAt = Date.now();
+      scheduleDueRssFetches();
+    }
   });
   backgroundWorker.start();
   console.log("[workgrid] Background job worker & scheduler started");

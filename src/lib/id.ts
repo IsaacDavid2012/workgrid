@@ -23,6 +23,11 @@ export type IdPrefix =
   | "psh"
   | "ntf"
   | "nte"
+  | "nfld"
+  | "tag"
+  | "rev"
+  | "natt"
+  | "rfld"
   | "fed"
   | "art"
   | "fil";
