@@ -14,6 +14,7 @@ import { ensureVapidKeys } from "./modules/notifications/vapid";
 import { runNotificationSchedulerTick } from "./modules/notifications/scheduler";
 import { registerRssJobs, scheduleDueRssFetches } from "./modules/rss/service";
 import { createFullBackup } from "./modules/backups/service";
+import { handleNodeDavHttp } from "./modules/interop/dav";
 import { registerPeriodicHook } from "./modules/jobs/worker";
 
 async function boot() {
@@ -75,6 +76,13 @@ async function boot() {
     // Apply hardened security headers to every response
     for (const [key, value] of Object.entries(secHeaders)) {
       res.setHeader(key, value);
+    }
+
+    // Route CalDAV/CardDAV directly so WebDAV verbs (PROPFIND, REPORT) work natively
+    const pathname = (req.url || "").split("?")[0] || "";
+    if (pathname.startsWith("/api/dav/")) {
+      handleNodeDavHttp(req, res);
+      return;
     }
 
     handle(req, res).catch((err) => {
