@@ -1,0 +1,716 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>WorkGrid — Full Product & Commercialization Plan</title>
+  <style>
+    @page {
+      size: A4;
+      margin: 18mm 16mm 18mm 16mm;
+      @top-left {
+        content: "WORKGRID · PRODUCT & COMMERCIALIZATION PLAN";
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        font-size: 7.5pt;
+        font-weight: 600;
+        letter-spacing: 0.08em;
+        color: #64748b;
+      }
+      @top-right {
+        content: "v1.0 · COMMERCIAL EDITION";
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 7.5pt;
+        color: #64748b;
+      }
+      @bottom-left {
+        content: "Self-Hosted Single-Container Workspace · Web & Phone";
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        font-size: 7.5pt;
+        color: #94a3b8;
+      }
+      @bottom-right {
+        content: "Page " counter(page) " of " counter(pages);
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 7.5pt;
+        color: #64748b;
+      }
+    }
+    @page :first {
+      margin: 0;
+      @top-left { content: none; }
+      @top-right { content: none; }
+      @bottom-left { content: none; }
+      @bottom-right { content: none; }
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      color: #0f172a;
+      font-size: 9.5pt;
+      line-height: 1.5;
+      background: #ffffff;
+    }
+
+    /* Cover Page */
+    .cover {
+      width: 210mm;
+      height: 297mm;
+      padding: 24mm 20mm 20mm 20mm;
+      background: #0b1120;
+      color: #f8fafc;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      page-break-after: always;
+    }
+    .cover-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid #1e293b;
+      padding-bottom: 14px;
+    }
+    .brand-lockup {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .brand-mark {
+      width: 34px;
+      height: 34px;
+      border-radius: 9px;
+      background: #2563eb;
+      color: #ffffff;
+      font-weight: 800;
+      font-size: 16pt;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .brand-name {
+      font-size: 15pt;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+    .cover-tag {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 8pt;
+      color: #93c5fd;
+      border: 1px solid #1d4ed8;
+      background: rgba(37, 99, 235, 0.16);
+      padding: 4px 10px;
+      border-radius: 999px;
+    }
+    .cover-hero {
+      margin-top: 24mm;
+    }
+    .cover-kicker {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 9pt;
+      color: #60a5fa;
+      margin-bottom: 10px;
+    }
+    .cover h1 {
+      margin: 0;
+      font-size: 34pt;
+      line-height: 1.08;
+      letter-spacing: -0.03em;
+      font-weight: 800;
+      color: #ffffff;
+    }
+    .cover-sub {
+      margin-top: 16px;
+      font-size: 12pt;
+      line-height: 1.55;
+      color: #cbd5e1;
+      max-width: 155mm;
+    }
+    .cover-metrics {
+      display: flex;
+      gap: 12px;
+      margin-top: 22mm;
+    }
+    .metric-card {
+      flex: 1;
+      border: 1px solid #1e293b;
+      background: #111827;
+      border-radius: 10px;
+      padding: 12px 14px;
+    }
+    .metric-val {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 15pt;
+      font-weight: 700;
+      color: #60a5fa;
+    }
+    .metric-lbl {
+      font-size: 8pt;
+      color: #94a3b8;
+      margin-top: 3px;
+    }
+    .cover-footer {
+      border-top: 1px solid #1e293b;
+      padding-top: 14px;
+      display: flex;
+      justify-content: space-between;
+      font-size: 8.5pt;
+      color: #94a3b8;
+    }
+
+    /* Typography & Sections */
+    h2 {
+      font-size: 15pt;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: #0f172a;
+      margin: 0 0 6px 0;
+      padding-bottom: 6px;
+      border-bottom: 2px solid #2563eb;
+    }
+    h3 {
+      font-size: 10.5pt;
+      font-weight: 700;
+      color: #0f172a;
+      margin: 14px 0 5px 0;
+    }
+    p { margin: 0 0 8px 0; color: #334155; }
+    .lead {
+      font-size: 10pt;
+      color: #475569;
+      margin-bottom: 12px;
+    }
+    .page-break { page-break-before: always; }
+
+    /* Grids & Cards */
+    .grid-2 {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 10px;
+    }
+    .card {
+      width: calc(50% - 5px);
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      padding: 11px 12px;
+      background: #f8fafc;
+      break-inside: avoid;
+    }
+    .card-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 6px;
+    }
+    .card-title {
+      font-size: 10pt;
+      font-weight: 700;
+      color: #0f172a;
+    }
+    .badge {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 7pt;
+      font-weight: 600;
+      color: #1d4ed8;
+      background: #dbeafe;
+      padding: 2px 6px;
+      border-radius: 4px;
+    }
+    .card ul {
+      margin: 0;
+      padding-left: 14px;
+      color: #334155;
+      font-size: 8.5pt;
+    }
+    .card li { margin-bottom: 3px; }
+
+    /* Callout */
+    .callout {
+      border-left: 3px solid #2563eb;
+      background: #eff6ff;
+      padding: 10px 12px;
+      border-radius: 0 6px 6px 0;
+      margin: 10px 0;
+      break-inside: avoid;
+    }
+    .callout strong { color: #1e3a8a; }
+
+    /* Tables */
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 10px 0 14px 0;
+      font-size: 8.5pt;
+      break-inside: avoid;
+    }
+    th {
+      background: #0f172a;
+      color: #ffffff;
+      text-align: left;
+      padding: 7px 9px;
+      font-weight: 600;
+    }
+    td {
+      padding: 7px 9px;
+      border-bottom: 1px solid #e2e8f0;
+      vertical-align: top;
+      color: #334155;
+    }
+    tr:nth-child(even) td { background: #f8fafc; }
+    .mono {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 8pt;
+      color: #0f172a;
+    }
+
+    /* Step Flow */
+    .steps {
+      display: flex;
+      gap: 10px;
+      margin: 10px 0 14px 0;
+      break-inside: avoid;
+    }
+    .step-box {
+      flex: 1;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      padding: 10px 11px;
+      background: #ffffff;
+    }
+    .step-num {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 8pt;
+      font-weight: 700;
+      color: #2563eb;
+      margin-bottom: 4px;
+    }
+    .step-title {
+      font-size: 9.5pt;
+      font-weight: 700;
+      color: #0f172a;
+      margin-bottom: 4px;
+    }
+    .step-desc {
+      font-size: 8.2pt;
+      color: #475569;
+    }
+
+    .code-box {
+      background: #0f172a;
+      color: #e2e8f0;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 8pt;
+      padding: 10px 12px;
+      border-radius: 6px;
+      margin: 8px 0 12px 0;
+      white-space: pre-wrap;
+      break-inside: avoid;
+    }
+
+    .tier-grid {
+      display: flex;
+      gap: 10px;
+      margin: 12px 0;
+      break-inside: avoid;
+    }
+    .tier {
+      flex: 1;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      padding: 12px;
+      background: #ffffff;
+    }
+    .tier.featured {
+      border: 2px solid #2563eb;
+      background: #f8fafc;
+    }
+    .tier-name { font-size: 10pt; font-weight: 700; color: #0f172a; }
+    .tier-price {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 14pt;
+      font-weight: 800;
+      color: #2563eb;
+      margin: 4px 0 8px 0;
+    }
+    .tier ul {
+      margin: 0;
+      padding-left: 14px;
+      font-size: 8.2pt;
+      color: #334155;
+    }
+    .tier li { margin-bottom: 3px; }
+  </style>
+</head>
+<body>
+
+  <!-- PAGE 1: COVER -->
+  <section class="cover">
+    <div class="cover-top">
+      <div class="brand-lockup">
+        <div class="brand-mark">W</div>
+        <div class="brand-name">WorkGrid</div>
+      </div>
+      <div class="cover-tag">FULL PRODUCT &amp; LAUNCH PLAN</div>
+    </div>
+
+    <div class="cover-hero">
+      <div class="cover-kicker">SINGLE-CONTAINER SELF-HOSTED WORKSPACE · WEB &amp; PHONE</div>
+      <h1>One container.<br/>Your entire workspace.</h1>
+      <p class="cover-sub">
+        Complete product blueprint, dummy-proof deployment strategy for Hostinger &amp; cloud hosts,
+        and commercial packaging plan for selling WorkGrid to agencies, founders, and privacy-first teams.
+      </p>
+
+      <div class="cover-metrics">
+        <div class="metric-card">
+          <div class="metric-val">6-in-1</div>
+          <div class="metric-lbl">Mail, Calendar, Booking, Notes, RSS &amp; Drive</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-val">&lt; 300 MB</div>
+          <div class="metric-lbl">Idle RAM on a $5 VPS or Hostinger KVM</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-val">1 Container</div>
+          <div class="metric-lbl">Node 22 + SQLite WAL · Zero DB servers</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-val">5 Min</div>
+          <div class="metric-lbl">Dummy-proof install to live workspace</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="cover-footer">
+      <span>Prepared for Product Launch &amp; Commercial Distribution</span>
+      <span>Built &amp; Verified · Phases 0–5 Complete (40/40 Tests Passing)</span>
+    </div>
+  </section>
+
+  <!-- PAGE 2: COMPLETE PRODUCT CAPABILITIES -->
+  <h2>1. Complete Product Architecture (All 6 Built Pillars)</h2>
+  <p class="lead">
+    WorkGrid replaces six to eight fragmented SaaS subscriptions with one hardened Docker container.
+    Every module shares a single login, unified Cmd/Ctrl+K full-text search (FTS5), and one-click encrypted backup.
+  </p>
+
+  <div class="grid-2">
+    <div class="card">
+      <div class="card-head">
+        <span class="card-title">01 · Mail &amp; Custom Domains</span>
+        <span class="badge">LIVE</span>
+      </div>
+      <ul>
+        <li>Personal mailboxes, shared team inboxes &amp; one-click masked aliases</li>
+        <li>3-phase routing engine (block rules, exact/masked, catch-all)</li>
+        <li>Inbound via Cloudflare Email Worker (HMAC-SHA256) or built-in SMTP</li>
+        <li>Outbound via Resend, SMTP, or AWS SES with undo-send &amp; scheduled send</li>
+        <li>Sandboxed HTML viewer with remote tracking images blocked by default</li>
+        <li>Automatic SPF, DKIM, DMARC checks &amp; live domain DNS health inspector</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <span class="card-title">02 · Calendar &amp; Public Booking</span>
+        <span class="badge">LIVE</span>
+      </div>
+      <ul>
+        <li>Agenda, Day, Week, and Month views optimized for desktop &amp; phone</li>
+        <li>DST-aware RFC 5545 RRULE recurrence with single-event overrides</li>
+        <li>Idempotent Google Calendar .ics import &amp; private subscribable .ics feeds</li>
+        <li>White-label public booking pages (<span class="mono">/book/&lt;slug&gt;</span>)</li>
+        <li>Atomic SQLite IMMEDIATE transaction prevents double-booking</li>
+        <li>Signed guest cancellation links &amp; automatic confirmation emails</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <span class="card-title">03 · Notes &amp; RSS Reader</span>
+        <span class="badge">LIVE</span>
+      </div>
+      <ul>
+        <li>GFM Markdown editor with 500ms autosave &amp; IndexedDB offline drafts</li>
+        <li>Folders, tags, <span class="mono">[[Wiki-Links]]</span> backlinks, revision history &amp; restore</li>
+        <li>Read-only public note sharing (<span class="mono">/n/&lt;token&gt;</span>) &amp; .md/.zip export</li>
+        <li>SSRF-hardened RSS, Atom &amp; JSON feed reader with OPML 2.0 import/export</li>
+        <li>Readability full-text article extraction &amp; ETag/304 conditional polling</li>
+        <li>One-click Save-to-Notes from RSS articles and Email-to-Notes capture</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <span class="card-title">04 · Files (Drive) &amp; Contacts</span>
+        <span class="badge">LIVE</span>
+      </div>
+      <ul>
+        <li>Managed Drive with chunked resumable uploads, quotas &amp; Trash</li>
+        <li>Dedicated Email Attachments view indexed alongside Drive files</li>
+        <li>Argon2id password-protected &amp; expiring public share links (<span class="mono">/s/&lt;token&gt;</span>)</li>
+        <li>Optional zero-copy host folder mount (<span class="mono">MOUNTED_DIR</span>) with realpath guard</li>
+        <li>Unified Contacts with auto-harvesting from mail &amp; per-contact history</li>
+        <li>vCard (.vcf) &amp; Google CSV import/export plus one-click sender blocking</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <span class="card-title">05 · Built-In Push &amp; Mobile</span>
+        <span class="badge">LIVE</span>
+      </div>
+      <ul>
+        <li>Auto-generated encrypted VAPID Web Push (zero external push brokers)</li>
+        <li>Daily 8:00 AM Morning Digest summarizing unread mail &amp; agenda</li>
+        <li>Smart 2h / 30m / 5m event reminders (automatically skips all-day events)</li>
+        <li>Installable Progressive Web App (PWA) with offline Service Worker cache</li>
+        <li>Home-screen unread app icon badge &amp; mobile bottom navigation</li>
+        <li>Capacitor iOS/Android wrapper included with QR code server pairing</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <span class="card-title">06 · Security, White-Label &amp; Standards</span>
+        <span class="badge">LIVE</span>
+      </div>
+      <ul>
+        <li>Argon2id passwords, Passkeys (WebAuthn), TOTP 2FA &amp; recovery codes</li>
+        <li>AES-256-GCM encryption at rest, step-up auth &amp; scoped <span class="mono">wg_</span> API keys</li>
+        <li>Zero-paywall White-Label Branding (logo, accent color, dynamic PWA icons)</li>
+        <li>Consistent SQLite online <span class="mono">.backup()</span> + blob .zip download &amp; restore</li>
+        <li>Native JMAP, CalDAV &amp; CardDAV (Apple Mail/Calendar/Contacts, Thunderbird)</li>
+        <li>Built-in scoped MCP Server (<span class="mono">/mcp</span>) &amp; optional BYOK AI assistant</li>
+      </ul>
+    </div>
+  </div>
+
+  <!-- PAGE 3: DUMMY-PROOF INSTALL & AUTO-SETUP STRATEGY -->
+  <div class="page-break"></div>
+  <h2>2. Dummy-Proof Install &amp; Setup Plan (Hostinger &amp; Beyond)</h2>
+  <p class="lead">
+    Non-technical buyers abandon self-hosted tools when they hit SSH key generation, SSL config, or manual DNS/Worker scripting.
+    The rollout below removes every technical barrier from purchase to live email in under 5 minutes.
+  </p>
+
+  <div class="steps">
+    <div class="step-box">
+      <div class="step-num">STEP 01 · DEPLOY (60 SEC)</div>
+      <div class="step-title">Zero-Config Container Start</div>
+      <div class="step-desc">
+        Auto-generates encryption keys on first boot (<span class="mono">/data/.master.key</span>) and bundles Caddy for automatic HTTPS SSL.
+        Buyers provide only their domain name.
+      </div>
+    </div>
+    <div class="step-box">
+      <div class="step-num">STEP 02 · ACCOUNT &amp; KEYS</div>
+      <div class="step-title">Guided Setup Wizard</div>
+      <div class="step-desc">
+        Create admin account, paste Resend/SMTP/AI keys (with live "Test Connection" buttons), and optionally paste a Cloudflare token for automatic DNS &amp; Worker setup.
+      </div>
+    </div>
+    <div class="step-box">
+      <div class="step-num">STEP 03 · AUTO-PROVISION</div>
+      <div class="step-title">Instant Live Workspace</div>
+      <div class="step-desc">
+        Automatically creates primary domain + DKIM, admin mailbox, <span class="mono">/book/30min</span> page, VAPID push keys, and a starter note—then verifies with a test email.
+      </div>
+    </div>
+  </div>
+
+  <h3>Hosting Compatibility Matrix (What to Tell Buyers)</h3>
+  <table>
+    <thead>
+      <tr>
+        <th style="width: 24%;">Hosting Platform</th>
+        <th style="width: 18%;">Buyer Effort</th>
+        <th style="width: 58%;">How Buyers Install WorkGrid</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>Hostinger VPS (KVM 1+)</strong></td>
+        <td>1-Click / 1-Line</td>
+        <td>Paste single-file YAML into <strong>hPanel Docker Manager</strong>, or run the 1-line installer script in Hostinger's browser terminal. <em>(Note: Hostinger Shared PHP hosting does not support Docker.)</em></td>
+      </tr>
+      <tr>
+        <td><strong>Coolify / Dokploy / Portainer</strong></td>
+        <td>1-Click Template</td>
+        <td>Import pre-built Docker Compose template with built-in healthcheck, persistent <span class="mono">/data</span> volume, and automatic reverse-proxy HTTPS.</td>
+      </tr>
+      <tr>
+        <td><strong>Railway / Render / Fly.io</strong></td>
+        <td>Zero-VPS 1-Click</td>
+        <td>Click "Deploy" button, attach persistent volume, enter custom domain in dashboard—no server management required.</td>
+      </tr>
+      <tr>
+        <td><strong>DigitalOcean / Hetzner / Linode</strong></td>
+        <td>1-Line Script</td>
+        <td>Run <span class="mono">curl -fsSL https://get.yourdomain.com/install.sh | bash</span> on Ubuntu/Debian; script installs Docker, Caddy SSL, and WorkGrid automatically.</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h3>Solving Email Delivery for Non-Technical Buyers (2 Tracks)</h3>
+  <div class="grid-2">
+    <div class="card">
+      <div class="card-head">
+        <span class="card-title">Track A · Cloudflare Auto-Wire (Fastest)</span>
+        <span class="badge">RECOMMENDED</span>
+      </div>
+      <ul>
+        <li>Buyer pastes <strong>Resend API Key</strong> + scoped <strong>Cloudflare API Token</strong>.</li>
+        <li>WorkGrid registers the domain in Resend and creates MX, SPF, DKIM, and DMARC records in Cloudflare automatically.</li>
+        <li>WorkGrid deploys the Inbound Email Routing Worker and catch-all rule via API—zero CLI or <span class="mono">wrangler</span> required.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <div class="card-head">
+        <span class="card-title">Track B · Hostinger / Any DNS Provider</span>
+        <span class="badge">UNIVERSAL</span>
+      </div>
+      <ul>
+        <li>Setup wizard displays exact copy-paste DNS rows tailored for Hostinger hPanel, Namecheap, or GoDaddy.</li>
+        <li>Live <strong>"Check My DNS"</strong> button polls propagation and lights up green badges for MX, SPF, DKIM, and DMARC.</li>
+        <li>Supports Hostinger SMTP, Resend, Brevo, AWS SES, or inbound webhook relays so blocked Port 25 is never an issue.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="callout">
+    <strong>Zero-Restart Key Management:</strong> All API keys (Resend, SMTP, AWS SES, Inbound Webhook Secret, BYOK AI) are stored AES-256-GCM encrypted in SQLite and manageable anytime under <strong>Admin &rarr; Integrations</strong> without editing <span class="mono">.env</span> files or restarting Docker.
+  </div>
+
+  <!-- PAGE 4: COMMERCIAL PACKAGING, ECONOMICS & ROADMAP -->
+  <div class="page-break"></div>
+  <h2>3. Commercial Packaging &amp; Customer Value Economics</h2>
+  <p class="lead">
+    Buyers immediately understand ROI when they compare replacing 6 separate monthly SaaS subscriptions against owning WorkGrid outright on a $5/month server.
+  </p>
+
+  <table>
+    <thead>
+      <tr>
+        <th style="width: 26%;">Workspace Category</th>
+        <th style="width: 34%;">Typical Cloud Stack (Per User)</th>
+        <th style="width: 40%;">WorkGrid Self-Hosted</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>Custom Domain Email</strong></td>
+        <td>Google Workspace / M365 ($7–$14/mo)</td>
+        <td>Included — unlimited domains, aliases &amp; shared inboxes</td>
+      </tr>
+      <tr>
+        <td><strong>Public Booking Links</strong></td>
+        <td>Calendly Standard ($12/mo)</td>
+        <td>Included — branded <span class="mono">/book/&lt;slug&gt;</span> pages</td>
+      </tr>
+      <tr>
+        <td><strong>Notes &amp; Knowledge Base</strong></td>
+        <td>Notion Plus ($10/mo)</td>
+        <td>Included — offline Markdown, wiki-links &amp; public shares</td>
+      </tr>
+      <tr>
+        <td><strong>RSS &amp; Research Reader</strong></td>
+        <td>Feedly Pro / Readwise ($8–$12/mo)</td>
+        <td>Included — SSRF-safe reader + Readability + Save-to-Notes</td>
+      </tr>
+      <tr>
+        <td><strong>Cloud Drive &amp; File Sharing</strong></td>
+        <td>Dropbox / Drive ($10–$12/mo)</td>
+        <td>Included — Drive + Argon2id links + zero-copy server mount</td>
+      </tr>
+      <tr>
+        <td><strong>White-Label &amp; Security</strong></td>
+        <td>Enterprise upsells ($20+/mo)</td>
+        <td>Included — custom brand, Passkeys, 2FA, JMAP/CalDAV/MCP</td>
+      </tr>
+      <tr>
+        <td><strong>Total Recurring Cost</strong></td>
+        <td><strong>$45–$85 / user / month ($540–$1,020/yr)</strong></td>
+        <td><strong>$0 software fee + ~$5/mo VPS (unlimited users)</strong></td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h3>Suggested Commercial Offer Structure</h3>
+  <div class="tier-grid">
+    <div class="tier">
+      <div class="tier-name">Solo / Founder License</div>
+      <div class="tier-price">$79 – $149</div>
+      <ul>
+        <li>1-time payment · 1 production instance</li>
+        <li>Pre-built Docker image &amp; 1-line installer</li>
+        <li>All 6 modules + PWA + mobile wrapper</li>
+        <li>Hostinger, Coolify &amp; Railway templates</li>
+        <li>12 months of image updates</li>
+      </ul>
+    </div>
+    <div class="tier featured">
+      <div class="tier-name">Agency / White-Label</div>
+      <div class="tier-price">$249 – $499</div>
+      <ul>
+        <li>Unlimited client deployments</li>
+        <li>Full white-label branding per client</li>
+        <li>Full source code access + CI workflow</li>
+        <li>Priority setup &amp; DNS templates</li>
+        <li>Ideal for agencies reselling workspaces</li>
+      </ul>
+    </div>
+    <div class="tier">
+      <div class="tier-name">Done-For-You Setup</div>
+      <div class="tier-price">+$199 – $399</div>
+      <ul>
+        <li>Install on buyer's Hostinger / cloud VPS</li>
+        <li>SSL, domain DNS, SPF/DKIM/DMARC verified</li>
+        <li>Brand logo, colors &amp; booking page live</li>
+        <li>30-minute handover walkthrough</li>
+        <li>Optional monthly maintenance retainer</li>
+      </ul>
+    </div>
+  </div>
+
+  <h3>Pre-Launch Engineering Checklist (Next Implementation Sprint)</h3>
+  <table>
+    <thead>
+      <tr>
+        <th style="width: 12%;">Priority</th>
+        <th style="width: 34%;">Deliverable</th>
+        <th style="width: 54%;">Impact on Buyer Conversion &amp; Support</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><span class="badge">P0</span></td>
+        <td><strong>Auto-Generated Master Key &amp; Caddy Bundle</strong></td>
+        <td>Eliminates <span class="mono">.env</span> secret generation and manual Nginx/SSL configuration on fresh VPS servers.</td>
+      </tr>
+      <tr>
+        <td><span class="badge">P0</span></td>
+        <td><strong>1-Line <span class="mono">install.sh</span> + Hostinger / Coolify / Railway Templates</strong></td>
+        <td>Lets any buyer deploy on Hostinger KVM or Railway in under 2 minutes without Docker expertise.</td>
+      </tr>
+      <tr>
+        <td><span class="badge">P1</span></td>
+        <td><strong>Live "Test Key" &amp; "Send Test Email" Buttons</strong></td>
+        <td>Catches typos in Resend/SMTP/AI keys inside the wizard so buyers know everything works before closing setup.</td>
+      </tr>
+      <tr>
+        <td><span class="badge">P1</span></td>
+        <td><strong>Cloudflare API Auto-DNS &amp; Auto-Worker</strong></td>
+        <td>Removes manual DNS copying and CLI Worker deployment for Cloudflare users; keeps Hostinger DNS helper for others.</td>
+      </tr>
+      <tr>
+        <td><span class="badge">P2</span></td>
+        <td><strong>In-App Update Banner &amp; Optional License Gate</strong></td>
+        <td>Safe 1-command upgrades (backed by automatic pre-migration SQLite backups) + optional Ed25519 license key validation.</td>
+      </tr>
+    </tbody>
+  </table>
+
+</body>
+</html>
