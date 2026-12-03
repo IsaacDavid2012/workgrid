@@ -39,14 +39,29 @@ export async function GET(
   const data = await blobStorage.get(att.blobKey);
   if (!data) return apiError(404, "NOT_FOUND", "Blob missing");
 
+  const SAFE_INLINE_TYPES = new Set([
+    "image/png",
+    "image/jpeg",
+    "image/webp",
+    "image/gif",
+    "application/pdf",
+    "text/plain",
+  ]);
+  const rawType = (att.contentType || "application/octet-stream").split(";")[0]!.trim().toLowerCase();
+  const forceDownload = !SAFE_INLINE_TYPES.has(rawType);
   const safeName = att.filename.replace(/["\r\n\\]/g, "_");
+  const headers: Record<string, string> = {
+    "Content-Type": forceDownload ? "application/octet-stream" : rawType,
+    "Content-Disposition": `${forceDownload ? "attachment" : "inline"}; filename="${safeName}"`,
+    "X-Content-Type-Options": "nosniff",
+  };
+  if (!forceDownload) {
+    headers["Content-Security-Policy"] = "sandbox";
+  }
+
   return new NextResponse(new Uint8Array(data), {
     status: 200,
-    headers: {
-      "Content-Type": att.contentType || "application/octet-stream",
-      "Content-Disposition": `inline; filename="${safeName}"`,
-      "X-Content-Type-Options": "nosniff",
-    },
+    headers,
   });
 }
 

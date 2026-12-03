@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { and, eq } from "drizzle-orm";
 import { getDb } from "../../db/index";
 import { calendarEvents, contacts, type UserRow } from "../../db/schema";
+import { rateLimiter } from "../../lib/rate-limit";
 import { findApiKeyByBearer, type ApiScope } from "../auth/api-keys";
 import { importIcsForUser, serializeEventsToIcs } from "../calendar/ics";
 import { importContactsForUser, parseVcard, serializeVcard } from "../contacts/service";
@@ -293,17 +294,49 @@ ${responses}
  * Node HTTP handler mounted directly in src/server.ts so non-standard WebDAV verbs
  * (PROPFIND, REPORT) bypass Next.js router method restrictions cleanly.
  */
+const MAX_DAV_BODY_BYTES = 5 * 1024 * 1024;
+
 export function handleNodeDavHttp(req: IncomingMessage, res: ServerResponse): void {
+  const remoteIp =
+    (typeof req.headers["x-workgrid-remote-ip"] === "string"
+      ? req.headers["x-workgrid-remote-ip"]
+      : req.socket.remoteAddress?.replace(/^::ffff:/, "")) || "127.0.0.1";
+  const rl = rateLimiter.check(`dav:${remoteIp}`, 300, 60_000);
+  if (!rl.allowed) {
+    res.statusCode = 429;
+    res.setHeader("Retry-After", String(rl.retryAfterSec));
+    res.end("Too Many Requests");
+    return;
+  }
+
   const pathname = (req.url || "").split("?")[0] || "";
   const chunks: Buffer[] = [];
   let total = 0;
+  let aborted = false;
+
+  req.on("error", () => {
+    aborted = true;
+    if (!res.headersSent) {
+      res.statusCode = 400;
+      res.end("Bad Request");
+    }
+  });
 
   req.on("data", (chunk: Buffer) => {
+    if (aborted) return;
     total += chunk.length;
-    if (total <= 5 * 1024 * 1024) chunks.push(chunk);
+    if (total > MAX_DAV_BODY_BYTES) {
+      aborted = true;
+      res.statusCode = 413;
+      res.end("Payload Too Large");
+      req.destroy();
+      return;
+    }
+    chunks.push(chunk);
   });
 
   req.on("end", () => {
+    if (aborted) return;
     const bodyText = Buffer.concat(chunks).toString("utf8");
     handleDavRequest({
       method: req.method || "GET",

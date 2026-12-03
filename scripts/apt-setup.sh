@@ -20,6 +20,14 @@ if [ -z "$APT_TOKEN" ]; then
   exit 1
 fi
 
+# Enforce HTTPS for non-loopback APT servers unless explicitly opted-in for LAN testing
+if [[ "$APT_URL" == http://* ]] && [[ "$APT_URL" != http://127.0.0.1* ]] && [[ "$APT_URL" != http://localhost* ]]; then
+  if [ "${WG_ALLOW_INSECURE_HTTP:-0}" != "1" ]; then
+    echo "ERROR: Refusing plaintext HTTP for non-loopback APT repo ($APT_URL). Use https:// or set WG_ALLOW_INSECURE_HTTP=1 for local LAN testing." >&2
+    exit 1
+  fi
+fi
+
 # Extract host[:port] for /etc/apt/auth.conf.d/
 MACHINE="$(echo "$APT_URL" | sed -E 's|^https?://||; s|/.*$||')"
 

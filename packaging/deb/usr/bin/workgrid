@@ -14,22 +14,37 @@ require_root() {
 }
 
 load_env() {
+  # Safe KEY=VALUE parser — never executes shell code via `source` as root
   if [ -f "$ENV_FILE" ]; then
-    set -a
-    # shellcheck disable=SC1090
-    source "$ENV_FILE"
-    set +a
+    while IFS='=' read -r k v; do
+      case "$k" in
+        ''|\#*) continue ;;
+      esac
+      if [[ "$k" =~ ^[A-Z0-9_]+$ ]]; then
+        export "$k=$v"
+      fi
+    done < "$ENV_FILE"
   fi
 }
 
 set_env_var() {
   local key="$1"
   local val="$2"
-  if grep -q "^${key}=" "$ENV_FILE" 2>/dev/null; then
-    sed -i "s|^${key}=.*|${key}=${val}|" "$ENV_FILE"
+  local tmp_file
+  tmp_file="$(mktemp "${CONFIG_DIR}/workgrid.env.XXXXXX")"
+  chmod 600 "$tmp_file"
+  if [ -f "$ENV_FILE" ]; then
+    awk -v k="$key" -v v="$val" '
+      BEGIN { found = 0 }
+      index($0, k "=") == 1 { print k "=" v; found = 1; next }
+      { print }
+      END { if (!found) print k "=" v }
+    ' "$ENV_FILE" > "$tmp_file"
   else
-    echo "${key}=${val}" >> "$ENV_FILE"
+    printf '%s=%s\n' "$key" "$val" > "$tmp_file"
   fi
+  mv "$tmp_file" "$ENV_FILE"
+  chmod 600 "$ENV_FILE"
 }
 
 compose_cmd() {
@@ -54,9 +69,13 @@ install_docker() {
 
 configure_domain() {
   local domain="$1"
-  domain="$(echo "$domain" | sed -E 's|^https?://||; s|/.*$||; s/[[:space:]]//g' | tr '[:upper:]' '[:lower:]')"
+  domain="$(printf '%s' "$domain" | sed -E 's|^https?://||; s|/.*$||; s/[[:space:]]//g' | tr '[:upper:]' '[:lower:]')"
 
   if [ -n "$domain" ]; then
+    if ! [[ "$domain" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$ ]]; then
+      echo "[workgrid] ERROR: Invalid domain hostname: $domain" >&2
+      exit 1
+    fi
     set_env_var "WORKGRID_DOMAIN" "$domain"
     set_env_var "APP_URL" "https://${domain}"
     set_env_var "HOST_BIND" "127.0.0.1"
@@ -72,6 +91,10 @@ EOF
     echo "[workgrid] Configured automatic HTTPS for https://${domain}"
   else
     local port="${2:-3090}"
+    if ! [[ "$port" =~ ^[0-9]{1,5}$ ]] || [ "$port" -lt 1 ] || [ "$port" -gt 65535 ]; then
+      echo "[workgrid] ERROR: Invalid port number: $port (must be 1-65535)" >&2
+      exit 1
+    fi
     local lan_ip
     lan_ip="$(hostname -I 2>/dev/null | awk '{print $1}')"
     lan_ip="${lan_ip:-127.0.0.1}"

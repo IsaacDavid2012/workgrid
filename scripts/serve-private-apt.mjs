@@ -65,32 +65,51 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  const urlPath = decodeURIComponent((req.url || "/").split("?")[0] || "/");
-  // Prevent directory traversal & never serve dotfiles (.apt-token)
+  let urlPath = "/";
+  try {
+    urlPath = decodeURIComponent((req.url || "/").split("?")[0] || "/");
+  } catch {
+    res.writeHead(400, { "Content-Type": "text/plain" });
+    res.end("400 Bad Request\n");
+    return;
+  }
+  // Prevent directory traversal & never serve dotfiles or dot-directories
   const relPath = urlPath.replace(/^\/+/, "");
-  if (!relPath || relPath.includes("..") || path.basename(relPath).startsWith(".")) {
+  const segments = relPath.split("/").filter(Boolean);
+  if (
+    segments.length === 0 ||
+    segments.some((s) => s === ".." || s === "." || s.startsWith("."))
+  ) {
     res.writeHead(403, { "Content-Type": "text/plain" });
     res.end("403 Forbidden\n");
     return;
   }
 
-  const fullPath = path.resolve(APT_DIR, relPath);
-  if (!fullPath.startsWith(APT_DIR + path.sep) || !fs.existsSync(fullPath)) {
+  const rootReal = fs.realpathSync(APT_DIR);
+  const fullPath = path.resolve(rootReal, ...segments);
+  if (!fullPath.startsWith(rootReal + path.sep) || !fs.existsSync(fullPath)) {
     res.writeHead(404, { "Content-Type": "text/plain" });
     res.end("404 Not Found\n");
     return;
   }
 
-  const stat = fs.statSync(fullPath);
+  const targetReal = fs.realpathSync(fullPath);
+  if (!targetReal.startsWith(rootReal + path.sep)) {
+    res.writeHead(403, { "Content-Type": "text/plain" });
+    res.end("403 Forbidden\n");
+    return;
+  }
+
+  const stat = fs.statSync(targetReal);
   if (!stat.isFile()) {
     res.writeHead(404, { "Content-Type": "text/plain" });
     res.end("404 Not Found\n");
     return;
   }
 
-  const contentType = fullPath.endsWith(".deb")
+  const contentType = targetReal.endsWith(".deb")
     ? "application/vnd.debian.binary-package"
-    : fullPath.endsWith(".gz")
+    : targetReal.endsWith(".gz")
       ? "application/gzip"
       : "text/plain; charset=utf-8";
 
@@ -98,7 +117,7 @@ const server = http.createServer((req, res) => {
     "Content-Type": contentType,
     "Content-Length": stat.size,
   });
-  fs.createReadStream(fullPath).pipe(res);
+  fs.createReadStream(targetReal).pipe(res);
 });
 
 server.listen(PORT, HOST, () => {

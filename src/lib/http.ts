@@ -61,15 +61,22 @@ export function getClientIp(req: Request | IncomingMessage): string {
   };
 
   if (trustProxy) {
-    const cfIp = getHeader("cf-connecting-ip");
-    if (cfIp) return cfIp.trim();
-    const xff = getHeader("x-forwarded-for");
-    if (xff) {
-      const first = xff.split(",")[0]?.trim();
-      if (first) return first;
+    if (process.env.TRUST_PROXY?.trim().toLowerCase() === "cloudflare") {
+      const cfIp = getHeader("cf-connecting-ip");
+      if (cfIp) return cfIp.trim();
     }
     const realIp = getHeader("x-real-ip");
     if (realIp) return realIp.trim();
+    const xff = getHeader("x-forwarded-for");
+    if (xff) {
+      // Rightmost hop is appended by the trusted reverse proxy (leftmost is client-spoofable)
+      const parts = xff
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const rightmost = parts[parts.length - 1];
+      if (rightmost) return rightmost;
+    }
   }
 
   // Fallback to socket remote address when available (custom HTTP server)

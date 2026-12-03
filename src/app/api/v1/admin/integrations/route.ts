@@ -27,12 +27,20 @@ const UpdateIntegrationsSchema = z.object({
   inboundWebhookSecret: z.string().max(256).optional(),
   regenerateInboundSecret: z.boolean().optional(),
   aiApiKey: z.string().max(256).optional(),
-  aiApiUrl: z.string().max(512).optional(),
+  aiApiUrl: z
+    .string()
+    .max(512)
+    .refine((v) => !v.trim() || /^https?:\/\//i.test(v.trim()), "AI API URL must be http:// or https://")
+    .optional(),
   aiModel: z.string().max(128).optional(),
 });
 
 export async function PATCH(req: Request) {
-  const auth = authenticateRequest(req, { requireAdmin: true });
+  const auth = authenticateRequest(req, {
+    requireAdmin: true,
+    requireStepUp: true,
+    allowApiKey: false,
+  });
   if (!auth.ok) return auth.response;
 
   let body: unknown;

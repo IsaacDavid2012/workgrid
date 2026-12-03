@@ -136,6 +136,30 @@ export async function restoreFromBackup(backupId: string): Promise<{ restoredBlo
   const dbBytes = await dbEntry.async("nodebuffer");
   const { dbPath, blobsDir } = getConfig();
 
+  // Pre-validate all blob entry paths and enforce a cumulative size cap BEFORE modifying disk/DB
+  const MAX_RESTORE_BYTES = 1024 * 1024 * 1024; // 1 GiB cap
+  const validatedBlobs: Array<{ dest: string; entry: JSZip.JSZipObject }> = [];
+  let totalDecompressed = dbBytes.length;
+
+  for (const [entryName, entry] of Object.entries(zip.files)) {
+    if (entry.dir || !entryName.startsWith("blobs/")) continue;
+    const relKey = entryName.slice("blobs/".length);
+    if (!relKey) continue;
+    const dest = resolveSafePath(blobsDir, relKey);
+    validatedBlobs.push({ dest, entry });
+  }
+
+  // Extract blob buffers into a staging map? Validate sizes before closing DB
+  const stagedBlobs: Array<{ dest: string; data: Buffer }> = [];
+  for (const item of validatedBlobs) {
+    const buf = await item.entry.async("nodebuffer");
+    totalDecompressed += buf.length;
+    if (totalDecompressed > MAX_RESTORE_BYTES) {
+      throw new Error("Backup archive exceeds maximum allowed restore size");
+    }
+    stagedBlobs.push({ dest: item.dest, data: buf });
+  }
+
   // Close current SQLite connection before replacing DB file
   closeDb();
 
@@ -144,15 +168,11 @@ export async function restoreFromBackup(backupId: string): Promise<{ restoredBlo
   await fs.promises.mkdir(path.dirname(dbPath), { recursive: true });
   await fs.promises.writeFile(dbPath, dbBytes);
 
-  // Restore blobs
+  // Restore validated blobs
   let restoredBlobs = 0;
-  for (const [entryName, entry] of Object.entries(zip.files)) {
-    if (entry.dir || !entryName.startsWith("blobs/")) continue;
-    const relKey = entryName.slice("blobs/".length);
-    if (!relKey) continue;
-    const dest = resolveSafePath(blobsDir, relKey);
-    await fs.promises.mkdir(path.dirname(dest), { recursive: true });
-    await fs.promises.writeFile(dest, await entry.async("nodebuffer"));
+  for (const item of stagedBlobs) {
+    await fs.promises.mkdir(path.dirname(item.dest), { recursive: true });
+    await fs.promises.writeFile(item.dest, item.data);
     restoredBlobs += 1;
   }
 

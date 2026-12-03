@@ -21,6 +21,7 @@ export async function runNotificationSchedulerTick(nowMs = Date.now()): Promise<
   let remindersSent = 0;
 
   for (const user of activeUsers) {
+    try {
     const prefs = getOrCreateNotificationPrefs(user.id);
     const tz = safeTimeZone(user.timeZone);
 
@@ -100,7 +101,15 @@ export async function runNotificationSchedulerTick(nowMs = Date.now()): Promise<
     }
 
     // 2. Event Proximity Reminders (default 120m, 30m, 5m before timed events)
-    const defaultOffsets = JSON.parse(prefs.eventRemindersJson) as number[];
+    let defaultOffsets: number[] = [120, 30, 5];
+    try {
+      const parsed = JSON.parse(prefs.eventRemindersJson);
+      if (Array.isArray(parsed)) {
+        defaultOffsets = parsed.filter((n): n is number => typeof n === "number" && Number.isFinite(n));
+      }
+    } catch {
+      defaultOffsets = [120, 30, 5];
+    }
     const maxOffsetMin = Math.max(120, ...defaultOffsets, 0);
     const lookaheadEnd = nowMs + (maxOffsetMin + 5) * 60 * 1000;
     const upcoming = listExpandedEventsForUser(user.id, nowMs, lookaheadEnd);
@@ -132,6 +141,9 @@ export async function runNotificationSchedulerTick(nowMs = Date.now()): Promise<
           if (sentId) remindersSent += 1;
         }
       }
+    }
+    } catch (err) {
+      console.error(`[scheduler] Notification tick failed for user ${user.id}:`, err);
     }
   }
 

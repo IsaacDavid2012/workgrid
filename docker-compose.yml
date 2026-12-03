@@ -5,6 +5,7 @@ services:
       dockerfile: Dockerfile
     image: workgrid:local
     container_name: workgrid
+    init: true
     restart: unless-stopped
     ports:
       - "${HOST_BIND:-127.0.0.1}:${HOST_PORT:-3000}:3000"
@@ -14,7 +15,7 @@ services:
       HOSTNAME: 0.0.0.0
       DATA_DIR: /data
       TRUST_PROXY: ${TRUST_PROXY:-0}
-      ENCRYPTION_KEY: ${ENCRYPTION_KEY:-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:-}
       BRAND_NAME: ${BRAND_NAME:-WorkGrid}
       BRAND_TAGLINE: ${BRAND_TAGLINE:-Your self-hosted workspace}
       BRAND_ACCENT_COLOR: ${BRAND_ACCENT_COLOR:-#2563eb}
@@ -30,6 +31,7 @@ services:
     read_only: true
     tmpfs:
       - /tmp
+      - /app/.next/cache
     security_opt:
       - no-new-privileges:true
 

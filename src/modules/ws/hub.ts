@@ -17,7 +17,13 @@ function parseCookieHeader(cookieHeader: string | undefined): Record<string, str
     if (idx === -1) continue;
     const k = part.slice(0, idx).trim();
     const v = part.slice(idx + 1).trim();
-    if (k) map[k] = decodeURIComponent(v);
+    if (k) {
+      try {
+        map[k] = decodeURIComponent(v);
+      } catch {
+        // Ignore malformed percent-encoding instead of crashing the process
+      }
+    }
   }
   return map;
 }
@@ -80,10 +86,10 @@ class WsHub {
   }
 
   handleUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer): void {
-    // Verify Origin matches APP_URL
+    // Verify Origin matches APP_URL (require Origin header on cookie-authenticated WS upgrade)
     const origin = req.headers.origin;
     const expectedOrigin = getConfig().appOrigin;
-    if (origin && origin !== expectedOrigin) {
+    if (!origin || origin !== expectedOrigin) {
       socket.write("HTTP/1.1 403 Forbidden\r\n\r\n");
       socket.destroy();
       return;
@@ -147,6 +153,15 @@ class WsHub {
       clearInterval(this.pingTimer);
       this.pingTimer = null;
     }
+    for (const client of this.wss.clients) {
+      try {
+        client.close(1001, "Server shutting down");
+        client.terminate();
+      } catch {
+        // ignore
+      }
+    }
+    this.socketsByUser.clear();
     this.wss.close();
   }
 }

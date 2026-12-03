@@ -1,5 +1,5 @@
-import { lt } from "drizzle-orm";
-import { getDb } from "../../db/index";
+import { and, inArray, lt } from "drizzle-orm";
+import { getDb, getSqlite } from "../../db/index";
 import { backgroundJobs, sessions, type BackgroundJobRow } from "../../db/schema";
 import { claimNextJob, completeJob, enqueueJob, failJob, recoverStuckJobs } from "./queue";
 
@@ -24,17 +24,28 @@ registerJobHandler("cleanup.retention", async () => {
   const db = getDb();
   const now = Date.now();
   db.delete(sessions).where(lt(sessions.expiresAt, now)).run();
-  // Remove completed jobs older than 7 days
+  // Remove only completed/failed jobs older than 7 days (never delete future pending jobs)
   const sevenDaysAgo = now - 7 * 24 * 60 * 60 * 1000;
   db.delete(backgroundJobs)
-    .where(lt(backgroundJobs.updatedAt, sevenDaysAgo))
+    .where(
+      and(
+        inArray(backgroundJobs.status, ["done", "failed"]),
+        lt(backgroundJobs.updatedAt, sevenDaysAgo),
+      ),
+    )
     .run();
+  try {
+    getSqlite().pragma("wal_checkpoint(PASSIVE)");
+  } catch {
+    // ignore checkpoint errors
+  }
 });
 
 class BackgroundWorker {
   private pollTimer: NodeJS.Timeout | null = null;
   private cronTimer: NodeJS.Timeout | null = null;
   private processing = false;
+  private cronRunning = false;
   private running = false;
   private lastTickAt = 0;
 
@@ -54,10 +65,22 @@ class BackgroundWorker {
 
     // Scheduler tick every 30 seconds (digests, 2h/30m/5m event reminders, maintenance)
     this.cronTimer = setInterval(() => {
-      this.scheduleMaintenance();
-      for (const hook of periodicHooks) {
-        void hook().catch((err) => console.error("[worker] Periodic hook error:", err));
-      }
+      if (this.cronRunning || !this.running) return;
+      this.cronRunning = true;
+      void (async () => {
+        try {
+          this.scheduleMaintenance();
+          for (const hook of periodicHooks) {
+            try {
+              await hook();
+            } catch (err) {
+              console.error("[worker] Periodic hook error:", err);
+            }
+          }
+        } finally {
+          this.cronRunning = false;
+        }
+      })();
     }, 30_000);
     this.cronTimer.unref();
 

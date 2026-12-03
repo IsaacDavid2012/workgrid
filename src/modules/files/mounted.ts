@@ -32,8 +32,8 @@ export function resolveMountedPath(relativePath: string): {
 
   const cleaned = relativePath.replace(/\\/g, "/").replace(/^\/+/, "");
   const parts = cleaned.split("/").filter(Boolean);
-  if (parts.some((p) => p === ".." || p === ".")) {
-    throw new Error("Path traversal detected");
+  if (parts.some((p) => p === ".." || p === "." || p.startsWith("."))) {
+    throw new Error("Path traversal or hidden dotfile access denied");
   }
 
   const rootReal = fs.realpathSync(mountedDir);

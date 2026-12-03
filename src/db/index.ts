@@ -7,11 +7,15 @@ import { getConfig } from "../lib/config";
 
 export type WorkGridDb = BetterSQLite3Database<typeof schema>;
 
-let sqliteInstance: Database.Database | null = null;
-let dbInstance: WorkGridDb | null = null;
+interface GlobalDbState {
+  __workgridSqlite?: Database.Database | null;
+  __workgridDb?: WorkGridDb | null;
+}
+
+const g = globalThis as unknown as GlobalDbState;
 
 export function getSqlite(): Database.Database {
-  if (sqliteInstance) return sqliteInstance;
+  if (g.__workgridSqlite) return g.__workgridSqlite;
 
   const { dbPath } = getConfig();
   fs.mkdirSync(path.dirname(dbPath), { recursive: true });
@@ -22,20 +26,25 @@ export function getSqlite(): Database.Database {
   sqlite.pragma("busy_timeout = 5000");
   sqlite.pragma("synchronous = NORMAL");
 
-  sqliteInstance = sqlite;
+  g.__workgridSqlite = sqlite;
   return sqlite;
 }
 
 export function getDb(): WorkGridDb {
-  if (dbInstance) return dbInstance;
-  dbInstance = drizzle(getSqlite(), { schema });
-  return dbInstance;
+  if (g.__workgridDb) return g.__workgridDb;
+  g.__workgridDb = drizzle(getSqlite(), { schema });
+  return g.__workgridDb;
 }
 
 export function closeDb(): void {
-  if (sqliteInstance) {
-    sqliteInstance.close();
-    sqliteInstance = null;
-    dbInstance = null;
+  if (g.__workgridSqlite) {
+    try {
+      g.__workgridSqlite.pragma("wal_checkpoint(TRUNCATE)");
+    } catch {
+      // Best-effort checkpoint on shutdown
+    }
+    g.__workgridSqlite.close();
+    g.__workgridSqlite = null;
+    g.__workgridDb = null;
   }
 }

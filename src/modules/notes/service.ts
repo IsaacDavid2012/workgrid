@@ -356,10 +356,19 @@ export async function importNotesFromFile(
       return parentId;
     };
 
+    const MAX_ZIP_NOTES = 500;
+    const MAX_ZIP_BYTES = 50 * 1024 * 1024;
+    let totalBytes = 0;
+
     for (const [entryPath, entry] of Object.entries(zip.files)) {
+      if (imported >= MAX_ZIP_NOTES) break;
       if (entry.dir || !entryPath.toLowerCase().endsWith(".md")) continue;
       if (entryPath.includes("__MACOSX") || entryPath.startsWith(".")) continue;
       const content = await entry.async("string");
+      totalBytes += Buffer.byteLength(content, "utf8");
+      if (totalBytes > MAX_ZIP_BYTES) {
+        throw new Error("Notes archive exceeds 50 MB decompressed size limit");
+      }
       const slashIdx = entryPath.lastIndexOf("/");
       const dirPath = slashIdx > 0 ? entryPath.slice(0, slashIdx) : "";
       const baseName = (slashIdx >= 0 ? entryPath.slice(slashIdx + 1) : entryPath).replace(

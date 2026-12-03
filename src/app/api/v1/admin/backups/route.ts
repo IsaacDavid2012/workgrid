@@ -12,20 +12,35 @@ import {
 export const dynamic = "force-dynamic";
 
 export function GET(req: Request) {
-  const auth = authenticateRequest(req, { requireAdmin: true });
+  const downloadId = new URL(req.url).searchParams.get("download");
+  const auth = authenticateRequest(
+    req,
+    downloadId
+      ? { requireAdmin: true, requireStepUp: true, allowApiKey: false }
+      : { requireAdmin: true },
+  );
   if (!auth.ok) return auth.response;
 
-  const downloadId = new URL(req.url).searchParams.get("download");
   if (downloadId) {
     try {
       const filePath = getBackupFilePath(downloadId);
       if (!fs.existsSync(filePath)) return apiError(404, "NOT_FOUND", "Backup not found");
       const data = fs.readFileSync(filePath);
+      writeAuditLog({
+        userId: auth.ctx.user.id,
+        actorType: "user",
+        action: "admin.backup_downloaded",
+        targetType: "backup",
+        targetId: downloadId,
+        ip: auth.ctx.ip,
+        metadata: { sizeBytes: data.length },
+      });
       return new NextResponse(new Uint8Array(data), {
         status: 200,
         headers: {
           "Content-Type": "application/zip",
           "Content-Disposition": `attachment; filename="${downloadId}"`,
+          "X-Content-Type-Options": "nosniff",
         },
       });
     } catch {

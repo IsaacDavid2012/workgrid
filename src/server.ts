@@ -44,15 +44,27 @@ async function boot() {
   let lastRssPollAt = 0;
   let lastDailyBackupAt = Date.now();
   registerPeriodicHook(async () => {
-    await runNotificationSchedulerTick();
+    try {
+      await runNotificationSchedulerTick();
+    } catch (err) {
+      console.error("[workgrid] Notification scheduler error:", err);
+    }
     const now = Date.now();
     if (now - lastRssPollAt >= 5 * 60_000) {
       lastRssPollAt = now;
-      scheduleDueRssFetches();
+      try {
+        scheduleDueRssFetches();
+      } catch (err) {
+        console.error("[workgrid] RSS scheduler error:", err);
+      }
     }
     if (now - lastDailyBackupAt >= 24 * 60 * 60 * 1000) {
       lastDailyBackupAt = now;
-      await createFullBackup();
+      try {
+        await createFullBackup();
+      } catch (err) {
+        console.error("[workgrid] Daily backup error:", err);
+      }
     }
   });
   backgroundWorker.start();
@@ -104,7 +116,12 @@ async function boot() {
   server.on("upgrade", (req, socket, head) => {
     const pathname = (req.url || "").split("?")[0];
     if (pathname === "/api/ws") {
-      wsHub.handleUpgrade(req, socket, head);
+      try {
+        wsHub.handleUpgrade(req, socket, head);
+      } catch (err) {
+        console.error("[workgrid] WebSocket upgrade error:", err);
+        socket.destroy();
+      }
       return;
     }
     if (dev) {
@@ -120,11 +137,15 @@ async function boot() {
     );
   });
 
+  let shuttingDown = false;
   const shutdown = (signal: string) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
     console.log(`[workgrid] Received ${signal}, shutting down gracefully...`);
     stopSmtpInboundServer();
     backgroundWorker.stop();
     wsHub.close();
+    server.closeIdleConnections?.();
     server.close(() => {
       closeDb();
       process.exit(0);
@@ -137,6 +158,13 @@ async function boot() {
 
   process.on("SIGINT", () => shutdown("SIGINT"));
   process.on("SIGTERM", () => shutdown("SIGTERM"));
+  process.on("unhandledRejection", (reason) => {
+    console.error("[workgrid] Unhandled promise rejection:", reason);
+  });
+  process.on("uncaughtException", (err) => {
+    console.error("[workgrid] Uncaught exception:", err);
+    shutdown("uncaughtException");
+  });
 }
 
 boot().catch((err) => {

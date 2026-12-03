@@ -68,7 +68,11 @@ export function extractSessionTokenFromRequest(req: Request): string | null {
     if (idx === -1) continue;
     const name = part.slice(0, idx).trim();
     if (name === SESSION_COOKIE_NAME) {
-      return decodeURIComponent(part.slice(idx + 1).trim());
+      try {
+        return decodeURIComponent(part.slice(idx + 1).trim());
+      } catch {
+        return null;
+      }
     }
   }
   return null;

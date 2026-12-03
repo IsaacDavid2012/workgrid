@@ -57,41 +57,76 @@ export function isBlockedIp(rawIp: string): boolean {
 
   if (version === 6) {
     // Strip zone index if present (e.g. fe80::1%eth0)
-    const clean = ip.split("%")[0] || ip;
-    if (clean === "::" || clean === "::1") return true;
+    const clean = (ip.split("%")[0] || ip).toLowerCase();
+    const big = ipv6ToBigInt(clean);
+    if (big === null) return true;
 
-    // IPv4-mapped IPv6 (::ffff:127.0.0.1 or ::ffff:7f00:1)
-    if (clean.startsWith("::ffff:")) {
-      const rest = clean.slice(7);
-      if (net.isIP(rest) === 4) return isBlockedIp(rest);
-      const hexParts = rest.split(":");
-      if (hexParts.length === 2) {
-        const hi = parseInt(hexParts[0]!, 16);
-        const lo = parseInt(hexParts[1]!, 16);
-        if (!Number.isNaN(hi) && !Number.isNaN(lo)) {
-          const v4 = `${(hi >> 8) & 255}.${hi & 255}.${(lo >> 8) & 255}.${lo & 255}`;
-          return isBlockedIp(v4);
-        }
-      }
-      return true;
+    // ::/128 (unspecified) and ::1/128 (loopback)
+    if (big === 0n || big === 1n) return true;
+    // ::/96 (IPv4-compatible IPv6)
+    if (big >> 32n === 0n) return true;
+    // ::ffff:0:0/96 (IPv4-mapped IPv6) — check embedded IPv4
+    if (big >> 32n === 0xffffn) {
+      const v4Num = Number(big & 0xffffffffn);
+      const v4 = `${(v4Num >>> 24) & 255}.${(v4Num >>> 16) & 255}.${(v4Num >>> 8) & 255}.${v4Num & 255}`;
+      return isBlockedIp(v4);
     }
-
-    // Check first 16-bit hextet
-    const firstPart = clean.split(":")[0] || "0";
-    const firstHex = parseInt(firstPart, 16);
-    if (Number.isNaN(firstHex)) return true;
-
-    // fc00::/7 (Unique Local Addresses: fc00..fdff)
-    if ((firstHex & 0xfe00) === 0xfc00) return true;
-    // fe80::/10 (Link-local: fe80..febf)
-    if ((firstHex & 0xffc0) === 0xfe80) return true;
+    // 64:ff9b::/96 (NAT64 well-known prefix) — check embedded IPv4
+    if (big >> 32n === 0x0064ff9b0000000000000000n) {
+      const v4Num = Number(big & 0xffffffffn);
+      const v4 = `${(v4Num >>> 24) & 255}.${(v4Num >>> 16) & 255}.${(v4Num >>> 8) & 255}.${v4Num & 255}`;
+      return isBlockedIp(v4);
+    }
+    // 64:ff9b:1::/48 (NAT64 local-use)
+    if (big >> 80n === 0x0064ff9b0001n) return true;
+    // 100::/64 (Discard-Only)
+    if (big >> 64n === 0x0100000000000000n) return true;
+    // 2002::/16 (6to4 — embeds IPv4 in bits 16..47)
+    if (big >> 112n === 0x2002n) return true;
+    // fc00::/7 (Unique Local Addresses)
+    if ((big >> 121n) === 0x7en) return true;
+    // fe80::/10 (Link-local)
+    if ((big >> 118n) === 0x3fan) return true;
     // ff00::/8 (Multicast)
-    if ((firstHex & 0xff00) === 0xff00) return true;
+    if ((big >> 120n) === 0xffn) return true;
 
     return false;
   }
 
   return true;
+}
+
+function ipv6ToBigInt(raw: string): bigint | null {
+  // Handle embedded dotted-quad IPv4 suffix (e.g. ::ffff:127.0.0.1 or 64:ff9b::127.0.0.1)
+  let addr = raw;
+  const lastColon = addr.lastIndexOf(":");
+  if (lastColon !== -1 && addr.slice(lastColon + 1).includes(".")) {
+    const v4Part = addr.slice(lastColon + 1);
+    const v4Num = ipv4ToInt(v4Part);
+    if (v4Num === null) return null;
+    const hi = ((v4Num >>> 16) & 0xffff).toString(16);
+    const lo = (v4Num & 0xffff).toString(16);
+    addr = `${addr.slice(0, lastColon)}:${hi}:${lo}`;
+  }
+
+  const halves = addr.split("::");
+  if (halves.length > 2) return null;
+
+  const left = halves[0] ? halves[0].split(":").filter(Boolean) : [];
+  const right = halves.length === 2 && halves[1] ? halves[1].split(":").filter(Boolean) : [];
+  const missing = 8 - (left.length + right.length);
+  if (halves.length === 1 && missing !== 0) return null;
+  if (missing < 0) return null;
+
+  const groups = [...left, ...Array<string>(missing).fill("0"), ...right];
+  if (groups.length !== 8) return null;
+
+  let result = 0n;
+  for (const g of groups) {
+    if (!/^[0-9a-f]{1,4}$/i.test(g)) return null;
+    result = (result << 16n) | BigInt(parseInt(g, 16));
+  }
+  return result;
 }
 
 export type LookupFn = (hostname: string) => Promise<Array<{ address: string }>>;

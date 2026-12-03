@@ -2,6 +2,7 @@ interface BucketEntry {
   timestamps: number[];
   lockedUntil: number;
   consecutiveFailures: number;
+  expiresAt: number;
 }
 
 export interface RateLimitResult {
@@ -10,17 +11,21 @@ export interface RateLimitResult {
   retryAfterSec: number;
 }
 
+const MAX_BUCKETS = 10_000;
+const AUTH_FAILURE_TTL_MS = 30 * 60 * 1000;
+
 export class RateLimiter {
   private readonly buckets = new Map<string, BucketEntry>();
   private lastPrune = Date.now();
 
   check(key: string, maxRequests: number, windowMs: number): RateLimitResult {
     const now = Date.now();
-    this.maybePrune(now, windowMs);
+    this.maybePrune(now);
 
     let entry = this.buckets.get(key);
     if (!entry) {
-      entry = { timestamps: [], lockedUntil: 0, consecutiveFailures: 0 };
+      this.evictIfFull();
+      entry = { timestamps: [], lockedUntil: 0, consecutiveFailures: 0, expiresAt: now + windowMs };
       this.buckets.set(key, entry);
     }
 
@@ -38,10 +43,12 @@ export class RateLimiter {
     if (entry.timestamps.length >= maxRequests) {
       const oldest = entry.timestamps[0] ?? now;
       const retryAfterSec = Math.max(1, Math.ceil((oldest + windowMs - now) / 1000));
+      entry.expiresAt = Math.max(entry.expiresAt, oldest + windowMs);
       return { allowed: false, remaining: 0, retryAfterSec };
     }
 
     entry.timestamps.push(now);
+    entry.expiresAt = Math.max(entry.expiresAt, now + windowMs);
     return {
       allowed: true,
       remaining: Math.max(0, maxRequests - entry.timestamps.length),
@@ -55,9 +62,16 @@ export class RateLimiter {
    */
   recordAuthFailure(key: string): void {
     const now = Date.now();
+    this.maybePrune(now);
     let entry = this.buckets.get(key);
     if (!entry) {
-      entry = { timestamps: [], lockedUntil: 0, consecutiveFailures: 0 };
+      this.evictIfFull();
+      entry = {
+        timestamps: [],
+        lockedUntil: 0,
+        consecutiveFailures: 0,
+        expiresAt: now + AUTH_FAILURE_TTL_MS,
+      };
       this.buckets.set(key, entry);
     }
     entry.consecutiveFailures += 1;
@@ -65,6 +79,7 @@ export class RateLimiter {
       const backoffSec = Math.min(900, 30 * Math.pow(2, entry.consecutiveFailures - 5));
       entry.lockedUntil = now + backoffSec * 1000;
     }
+    entry.expiresAt = Math.max(entry.expiresAt, entry.lockedUntil, now + AUTH_FAILURE_TTL_MS);
   }
 
   resetAuthFailures(key: string): void {
@@ -79,15 +94,24 @@ export class RateLimiter {
     this.buckets.clear();
   }
 
-  private maybePrune(now: number, maxWindowMs: number): void {
+  private evictIfFull(): void {
+    if (this.buckets.size < MAX_BUCKETS) return;
+    const firstKey = this.buckets.keys().next().value;
+    if (firstKey !== undefined) {
+      this.buckets.delete(firstKey);
+    }
+  }
+
+  private maybePrune(now: number): void {
     if (now - this.lastPrune < 60_000) return;
     this.lastPrune = now;
     for (const [k, v] of this.buckets.entries()) {
-      if (v.lockedUntil <= now && v.timestamps.every((t) => t <= now - maxWindowMs)) {
+      if (v.lockedUntil <= now && v.expiresAt <= now) {
         this.buckets.delete(k);
       }
     }
   }
 }
 
-export const rateLimiter = new RateLimiter();
+const g = globalThis as unknown as { __workgridRateLimiter?: RateLimiter };
+export const rateLimiter = g.__workgridRateLimiter ?? (g.__workgridRateLimiter = new RateLimiter());

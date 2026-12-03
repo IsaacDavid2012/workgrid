@@ -50,12 +50,18 @@ export async function POST(req: Request) {
     .slice(0, 3)
     .join(" ");
 
-  const noteContext = keywords
-    ? searchNotesForUser({ userId: auth.ctx.user.id, query: keywords, limit: 3 })
-    : [];
-  const mbx = listUserMailboxes(auth.ctx)[0];
+  const canReadNotes =
+    auth.ctx.authType === "session" || auth.ctx.scopes.includes("notes:read");
+  const canReadMail =
+    auth.ctx.authType === "session" || auth.ctx.scopes.includes("mail:read");
+
+  const noteContext =
+    canReadNotes && keywords
+      ? searchNotesForUser({ userId: auth.ctx.user.id, query: keywords, limit: 3 })
+      : [];
+  const mbx = canReadMail ? listUserMailboxes(auth.ctx)[0] : undefined;
   const mailContext =
-    mbx && keywords
+    canReadMail && mbx && keywords
       ? searchMailboxMessages({ mailboxId: mbx.mailbox.id, query: keywords, limit: 3 }).items
       : [];
 

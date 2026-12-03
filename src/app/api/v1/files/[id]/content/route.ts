@@ -29,15 +29,30 @@ export async function GET(
   const data = await blobStorage.get(item.blobKey);
   if (!data) return apiError(404, "NOT_FOUND", "File blob missing");
 
-  const download = new URL(req.url).searchParams.get("download") === "1";
+  const SAFE_INLINE_TYPES = new Set([
+    "image/png",
+    "image/jpeg",
+    "image/webp",
+    "image/gif",
+    "application/pdf",
+    "text/plain",
+  ]);
+  const rawType = (item.contentType || "application/octet-stream").split(";")[0]!.trim().toLowerCase();
+  const forceDownload =
+    new URL(req.url).searchParams.get("download") === "1" || !SAFE_INLINE_TYPES.has(rawType);
   const safeName = item.name.replace(/["\r\n\\]/g, "_");
+
+  const headers: Record<string, string> = {
+    "Content-Type": forceDownload ? "application/octet-stream" : rawType,
+    "Content-Disposition": `${forceDownload ? "attachment" : "inline"}; filename="${safeName}"`,
+    "X-Content-Type-Options": "nosniff",
+  };
+  if (!forceDownload) {
+    headers["Content-Security-Policy"] = "sandbox";
+  }
 
   return new NextResponse(new Uint8Array(data), {
     status: 200,
-    headers: {
-      "Content-Type": item.contentType || "application/octet-stream",
-      "Content-Disposition": `${download ? "attachment" : "inline"}; filename="${safeName}"`,
-      "X-Content-Type-Options": "nosniff",
-    },
+    headers,
   });
 }

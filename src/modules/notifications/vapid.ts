@@ -35,29 +35,37 @@ export function ensureVapidKeys(): VapidKeys {
   const db = getDb();
   const existing = db.select().from(systemKv).where(eq(systemKv.key, VAPID_KV_KEY)).get();
   if (existing) {
-    const parsed = JSON.parse(decryptSecret(existing.valueEnc)) as {
-      publicKey: string;
-      privateKey: string;
-    };
-    cachedVapid = { ...parsed, subject };
-    webpush.setVapidDetails(cachedVapid.subject, cachedVapid.publicKey, cachedVapid.privateKey);
-    return cachedVapid;
+    try {
+      const parsed = JSON.parse(decryptSecret(existing.valueEnc)) as {
+        publicKey: string;
+        privateKey: string;
+      };
+      cachedVapid = { ...parsed, subject };
+      webpush.setVapidDetails(cachedVapid.subject, cachedVapid.publicKey, cachedVapid.privateKey);
+      return cachedVapid;
+    } catch {
+      console.warn("[workgrid] Stored VAPID keys could not be decrypted with current ENCRYPTION_KEY; regenerating.");
+    }
   }
 
-  // Auto-generate and persist encrypted VAPID keypair on first boot
+  // Auto-generate and persist encrypted VAPID keypair on first boot (or after key rotation)
   const generated = webpush.generateVAPIDKeys();
   const payload = JSON.stringify({
     publicKey: generated.publicKey,
     privateKey: generated.privateKey,
   });
 
+  const valueEnc = encryptSecret(payload);
   db.insert(systemKv)
     .values({
       key: VAPID_KV_KEY,
-      valueEnc: encryptSecret(payload),
+      valueEnc,
       updatedAt: Date.now(),
     })
-    .onConflictDoNothing()
+    .onConflictDoUpdate({
+      target: systemKv.key,
+      set: { valueEnc, updatedAt: Date.now() },
+    })
     .run();
 
   cachedVapid = {

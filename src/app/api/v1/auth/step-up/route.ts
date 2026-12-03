@@ -37,6 +37,7 @@ export async function POST(req: Request) {
 
   const valid = await verifyPassword(auth.ctx.user.passwordHash, parsed.data.password);
   if (!valid) {
+    rateLimiter.recordAuthFailure(`stepup:${auth.ctx.user.id}`);
     writeAuditLog({
       userId: auth.ctx.user.id,
       actorType: "user",
@@ -46,6 +47,7 @@ export async function POST(req: Request) {
     return apiError(401, "UNAUTHORIZED", "Incorrect password");
   }
 
+  rateLimiter.resetAuthFailures(`stepup:${auth.ctx.user.id}`);
   markSessionStepUpVerified(auth.ctx.session!.id);
   writeAuditLog({
     userId: auth.ctx.user.id,

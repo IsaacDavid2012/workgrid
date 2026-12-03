@@ -67,6 +67,18 @@ function parseDateMs(raw: unknown): number {
   return Number.isFinite(ms) ? ms : Date.now();
 }
 
+function safeHttpUrl(raw: string | null | undefined, maxLen = 1000): string {
+  const s = String(raw || "").trim();
+  if (!s) return "";
+  try {
+    const u = new URL(s);
+    if (u.protocol !== "http:" && u.protocol !== "https:") return "";
+    return u.toString().slice(0, maxLen);
+  } catch {
+    return "";
+  }
+}
+
 export function parseFeedDocument(rawText: string, fallbackUrl: string): ParsedFeed {
   const trimmed = rawText.trim();
 
@@ -94,23 +106,23 @@ export function parseFeedDocument(rawText: string, fallbackUrl: string): ParsedF
     }
 
     const items: ParsedFeedItem[] = (json.items ?? []).slice(0, 200).map((it, idx) => {
-      const url = it.url || "";
+      const url = safeHttpUrl(it.url);
       const guid = it.id || url || `${fallbackUrl}#${idx}`;
       return {
         guid: String(guid).slice(0, 500),
-        url: String(url).slice(0, 1000),
+        url,
         title: (it.title || "(Untitled)").slice(0, 500),
         author: (it.authors?.[0]?.name || it.author?.name || "").slice(0, 200),
         summaryHtml: it.summary || it.content_text || "",
         contentHtml: it.content_html || it.content_text || it.summary || "",
-        imageUrl: it.image || null,
+        imageUrl: safeHttpUrl(it.image) || null,
         publishedAt: parseDateMs(it.date_published),
       };
     });
 
     return {
       title: (json.title || fallbackUrl).slice(0, 200),
-      siteUrl: (json.home_page_url || "").slice(0, 500),
+      siteUrl: safeHttpUrl(json.home_page_url, 500),
       items,
     };
   }
@@ -126,19 +138,19 @@ export function parseFeedDocument(rawText: string, fallbackUrl: string): ParsedF
     const ch = rss.channel;
     const rawItems = asArray(ch.item as Record<string, unknown> | Record<string, unknown>[]);
     const items: ParsedFeedItem[] = rawItems.slice(0, 200).map((it, idx) => {
-      const url = textVal(it.link);
+      const url = safeHttpUrl(textVal(it.link));
       const guid = textVal(it.guid) || url || `${fallbackUrl}#${idx}`;
       const contentEncoded = textVal(it["content:encoded"]);
       const desc = textVal(it.description);
       const enclosure = it.enclosure as { "@_url"?: string; "@_type"?: string } | undefined;
       const imageUrl =
         enclosure?.["@_url"] && enclosure["@_type"]?.startsWith("image/")
-          ? enclosure["@_url"]
+          ? safeHttpUrl(enclosure["@_url"]) || null
           : null;
 
       return {
         guid: guid.slice(0, 500),
-        url: url.slice(0, 1000),
+        url,
         title: (textVal(it.title) || "(Untitled)").slice(0, 500),
         author: (textVal(it["dc:creator"]) || textVal(it.author)).slice(0, 200),
         summaryHtml: desc,
@@ -150,7 +162,7 @@ export function parseFeedDocument(rawText: string, fallbackUrl: string): ParsedF
 
     return {
       title: (textVal(ch.title) || fallbackUrl).slice(0, 200),
-      siteUrl: textVal(ch.link).slice(0, 500),
+      siteUrl: safeHttpUrl(textVal(ch.link), 500),
       items,
     };
   }
@@ -166,7 +178,7 @@ export function parseFeedDocument(rawText: string, fallbackUrl: string): ParsedF
     const items: ParsedFeedItem[] = rawEntries.slice(0, 200).map((en, idx) => {
       const links = asArray(en.link as Record<string, unknown> | Record<string, unknown>[]);
       const alt = links.find((l) => l["@_rel"] === "alternate" || !l["@_rel"]);
-      const url = textVal(alt?.["@_href"] ?? alt);
+      const url = safeHttpUrl(textVal(alt?.["@_href"] ?? alt));
       const guid = textVal(en.id) || url || `${fallbackUrl}#${idx}`;
       const authorObj = en.author as { name?: unknown } | undefined;
       const summary = textVal(en.summary);
@@ -174,7 +186,7 @@ export function parseFeedDocument(rawText: string, fallbackUrl: string): ParsedF
 
       return {
         guid: guid.slice(0, 500),
-        url: url.slice(0, 1000),
+        url,
         title: (textVal(en.title) || "(Untitled)").slice(0, 500),
         author: textVal(authorObj?.name ?? en.author).slice(0, 200),
         summaryHtml: summary,
