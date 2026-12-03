@@ -565,6 +565,29 @@ CREATE TRIGGER IF NOT EXISTS rss_items_au AFTER UPDATE OF title, summary_html, f
 END;
 `,
   },
+  {
+    id: "0005_phase4_drive",
+    sql: `
+CREATE TABLE IF NOT EXISTS drive_items (
+  id TEXT PRIMARY KEY NOT NULL,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  parent_id TEXT REFERENCES drive_items(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK(kind IN ('file', 'folder')),
+  name TEXT NOT NULL,
+  content_type TEXT NOT NULL DEFAULT 'application/octet-stream',
+  size_bytes INTEGER NOT NULL DEFAULT 0,
+  blob_key TEXT,
+  share_token TEXT UNIQUE,
+  share_password_hash TEXT,
+  share_expires_at INTEGER,
+  trashed_at INTEGER,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_drive_items_user_parent ON drive_items(user_id, parent_id);
+CREATE INDEX IF NOT EXISTS idx_drive_items_user_trashed ON drive_items(user_id, trashed_at);
+`,
+  },
 ];
 
 export interface MigrateResult {

@@ -23,8 +23,18 @@ export function NotificationBell() {
     const res = await fetch("/api/v1/notifications?limit=25");
     if (!res.ok) return;
     const data = await res.json();
+    const count = data.unreadCount || 0;
     setItems(data.items || []);
-    setUnreadCount(data.unreadCount || 0);
+    setUnreadCount(count);
+    // Update PWA App Badge on supported mobile/desktop browsers
+    if (typeof navigator !== "undefined" && "setAppBadge" in navigator) {
+      const nav = navigator as Navigator & {
+        setAppBadge?: (n?: number) => Promise<void>;
+        clearAppBadge?: () => Promise<void>;
+      };
+      if (count > 0) void nav.setAppBadge?.(count).catch(() => {});
+      else void nav.clearAppBadge?.().catch(() => {});
+    }
   }, []);
 
   useEffect(() => {

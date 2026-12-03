@@ -709,3 +709,35 @@ export type NoteAttachmentRow = typeof noteAttachments.$inferSelect;
 export type RssFolderRow = typeof rssFolders.$inferSelect;
 export type RssFeedRow = typeof rssFeeds.$inferSelect;
 export type RssItemRow = typeof rssItems.$inferSelect;
+
+// ==============================================
+// Phase 4: Files (Drive)
+// ==============================================
+
+export const driveItems = sqliteTable(
+  "drive_items",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    parentId: text("parent_id"),
+    kind: text("kind", { enum: ["file", "folder"] }).notNull(),
+    name: text("name").notNull(),
+    contentType: text("content_type").notNull().default("application/octet-stream"),
+    sizeBytes: integer("size_bytes").notNull().default(0),
+    blobKey: text("blob_key"),
+    shareToken: text("share_token").unique(),
+    sharePasswordHash: text("share_password_hash"),
+    shareExpiresAt: integer("share_expires_at"),
+    trashedAt: integer("trashed_at"),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (t) => [
+    index("idx_drive_items_user_parent").on(t.userId, t.parentId),
+    index("idx_drive_items_user_trashed").on(t.userId, t.trashedAt),
+  ],
+);
+
+export type DriveItemRow = typeof driveItems.$inferSelect;

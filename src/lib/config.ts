@@ -32,6 +32,11 @@ export interface AppConfig {
     sesSecretAccessKey: string | null;
     hourlySendCap: number;
   };
+  files: {
+    mountedDir: string | null;
+    mountedDirMode: "ro" | "rw";
+    userQuotaBytes: number;
+  };
   nodeEnv: string;
 }
 
@@ -99,6 +104,11 @@ export function getConfig(): AppConfig {
       sesAccessKeyId: process.env.SES_ACCESS_KEY_ID?.trim() || null,
       sesSecretAccessKey: process.env.SES_SECRET_ACCESS_KEY?.trim() || null,
       hourlySendCap: Number(process.env.MAIL_HOURLY_SEND_CAP ?? 100),
+    },
+    files: {
+      mountedDir: process.env.MOUNTED_DIR?.trim() ? path.resolve(process.env.MOUNTED_DIR.trim()) : null,
+      mountedDirMode: process.env.MOUNTED_DIR_MODE?.trim() === "rw" ? "rw" : "ro",
+      userQuotaBytes: Number(process.env.USER_QUOTA_BYTES ?? 5 * 1024 * 1024 * 1024), // 5 GiB default
     },
     nodeEnv: process.env.NODE_ENV || "development",
   };

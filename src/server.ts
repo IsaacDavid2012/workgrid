@@ -13,6 +13,7 @@ import { startSmtpInboundServer, stopSmtpInboundServer } from "./modules/mail/sm
 import { ensureVapidKeys } from "./modules/notifications/vapid";
 import { runNotificationSchedulerTick } from "./modules/notifications/scheduler";
 import { registerRssJobs, scheduleDueRssFetches } from "./modules/rss/service";
+import { createFullBackup } from "./modules/backups/service";
 import { registerPeriodicHook } from "./modules/jobs/worker";
 
 async function boot() {
@@ -40,11 +41,17 @@ async function boot() {
   registerOutboundMailJob();
   registerRssJobs();
   let lastRssPollAt = 0;
+  let lastDailyBackupAt = Date.now();
   registerPeriodicHook(async () => {
     await runNotificationSchedulerTick();
-    if (Date.now() - lastRssPollAt >= 5 * 60_000) {
-      lastRssPollAt = Date.now();
+    const now = Date.now();
+    if (now - lastRssPollAt >= 5 * 60_000) {
+      lastRssPollAt = now;
       scheduleDueRssFetches();
+    }
+    if (now - lastDailyBackupAt >= 24 * 60 * 60 * 1000) {
+      lastDailyBackupAt = now;
+      await createFullBackup();
     }
   });
   backgroundWorker.start();

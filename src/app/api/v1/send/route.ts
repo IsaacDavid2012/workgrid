@@ -1,11 +1,16 @@
+import { and, eq } from "drizzle-orm";
 import { z } from "zod";
+import { getDb } from "@/db/index";
+import { driveItems } from "@/db/schema";
 import { getConfig } from "@/lib/config";
 import { apiError, apiOk } from "@/lib/http";
 import { rateLimiter } from "@/lib/rate-limit";
+import { blobStorage } from "@/lib/storage";
 import { writeAuditLog } from "@/modules/auth/audit";
 import { authenticateRequest } from "@/modules/auth/guard";
+import { readMountedFile } from "@/modules/files/mounted";
 import { getAuthorizedMailbox } from "@/modules/mail/access";
-import { cancelScheduledEmail, queueOutboundEmail } from "@/modules/mail/outbound";
+import { cancelScheduledEmail, queueOutboundEmail, type OutboundAttachmentInput } from "@/modules/mail/outbound";
 
 export const dynamic = "force-dynamic";
 
@@ -30,6 +35,8 @@ const SendSchema = z.object({
   scheduledAt: z.number().int().optional(),
   undoDelaySec: z.number().int().min(0).max(30).optional().default(5),
   attachments: z.array(AttachmentSchema).max(20).optional(),
+  driveItemIds: z.array(z.string().min(1)).max(20).optional(),
+  mountedPaths: z.array(z.string().min(1)).max(20).optional(),
 });
 
 export async function POST(req: Request) {
@@ -80,6 +87,50 @@ export async function POST(req: Request) {
 
   const fromAddr = parsed.data.from || mbx.address;
 
+  const resolvedAttachments: OutboundAttachmentInput[] = [...(parsed.data.attachments ?? [])];
+
+  // Zero-copy attach from managed Drive items
+  if (parsed.data.driveItemIds?.length) {
+    const db = getDb();
+    for (const itemId of parsed.data.driveItemIds) {
+      const item = db
+        .select()
+        .from(driveItems)
+        .where(and(eq(driveItems.id, itemId), eq(driveItems.userId, auth.ctx.user.id)))
+        .get();
+      if (item && item.kind === "file" && item.blobKey) {
+        const data = await blobStorage.get(item.blobKey);
+        if (data) {
+          resolvedAttachments.push({
+            filename: item.name,
+            contentType: item.contentType,
+            contentBase64: data.toString("base64"),
+          });
+        }
+      }
+    }
+  }
+
+  // Zero-copy attach from MOUNTED_DIR (strict realpath containment)
+  if (parsed.data.mountedPaths?.length) {
+    for (const relPath of parsed.data.mountedPaths) {
+      try {
+        const mf = readMountedFile(relPath);
+        resolvedAttachments.push({
+          filename: mf.filename,
+          contentType: "application/octet-stream",
+          contentBase64: mf.buffer.toString("base64"),
+        });
+      } catch (err) {
+        return apiError(
+          403,
+          "FORBIDDEN",
+          err instanceof Error ? err.message : "Invalid mounted attachment path",
+        );
+      }
+    }
+  }
+
   const queued = await queueOutboundEmail({
     mailboxId: mbx.mailbox.id,
     from: fromAddr,
@@ -94,7 +145,7 @@ export async function POST(req: Request) {
     references: parsed.data.references,
     scheduledAt: parsed.data.scheduledAt,
     undoDelaySec: parsed.data.undoDelaySec,
-    attachments: parsed.data.attachments,
+    attachments: resolvedAttachments,
   });
 
   writeAuditLog({

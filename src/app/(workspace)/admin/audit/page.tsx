@@ -1,7 +1,14 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Activity, Shield } from "lucide-react";
+import { Activity, ArchiveRestore, Download, HardDrive, Shield } from "lucide-react";
+
+interface BackupEntry {
+  id: string;
+  filename: string;
+  sizeBytes: number;
+  createdAt: number;
+}
 
 interface AuditEntry {
   id: string;
@@ -26,7 +33,9 @@ interface JobEntry {
 export default function AdminAuditPage() {
   const [logs, setLogs] = useState<AuditEntry[]>([]);
   const [jobs, setJobs] = useState<JobEntry[]>([]);
+  const [backups, setBackups] = useState<BackupEntry[]>([]);
   const [workerRunning, setWorkerRunning] = useState(false);
+  const [backupMsg, setBackupMsg] = useState<string | null>(null);
 
   useEffect(() => {
     fetch("/api/v1/admin/audit-logs?limit=50")
@@ -39,16 +48,98 @@ export default function AdminAuditPage() {
         setJobs(d.items || []);
         setWorkerRunning(Boolean(d.workerRunning));
       });
+
+    fetch("/api/v1/admin/backups")
+      .then((r) => (r.ok ? r.json() : { items: [] }))
+      .then((d) => setBackups(d.items || []));
   }, []);
+
+  async function handleCreateBackup() {
+    setBackupMsg(null);
+    const res = await fetch("/api/v1/admin/backups", { method: "POST" });
+    const d = await res.json();
+    if (res.ok) {
+      setBackups((prev) => [d.backup, ...prev]);
+      setBackupMsg(`Created backup ${d.backup.filename}`);
+    } else {
+      setBackupMsg(d?.error?.message || "Backup failed");
+    }
+  }
+
+  async function handleRestoreBackup(id: string) {
+    if (!window.confirm(`Restore database & blobs from ${id}? Requires recent step-up verification.`)) {
+      return;
+    }
+    const res = await fetch(`/api/v1/admin/backups/${id}/restore`, { method: "POST" });
+    const d = await res.json();
+    if (res.ok) setBackupMsg(`Restored ${id} (${d.restoredBlobs} blobs).`);
+    else setBackupMsg(d?.error?.message || "Restore failed (verify password in Security Settings first)");
+  }
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Audit Logs & Background Worker</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">Audit Logs, Backups & Worker</h1>
         <p className="mt-1 text-sm text-[var(--fg-muted)]">
-          Immutable security event history and persistent SQLite background job queue.
+          SQLite snapshots, immutable security event history, and persistent background job queue.
         </p>
       </div>
+
+      <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5">
+        <div className="mb-4 flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <HardDrive className="h-5 w-5 text-[var(--accent)]" />
+            <h2 className="text-base font-semibold">Backups & One-Click Restore</h2>
+          </div>
+          <button
+            type="button"
+            onClick={() => void handleCreateBackup()}
+            className="rounded-lg bg-[var(--accent)] px-3.5 py-1.5 text-xs font-medium text-[var(--accent-fg)]"
+          >
+            Create Backup Now
+          </button>
+        </div>
+
+        {backupMsg && (
+          <p className="mb-3 rounded-lg bg-[var(--accent-soft)] px-3 py-2 text-xs text-[var(--accent)]">
+            {backupMsg}
+          </p>
+        )}
+
+        {backups.length === 0 ? (
+          <p className="text-sm text-[var(--fg-muted)]">No backups created yet.</p>
+        ) : (
+          <ul className="divide-y divide-[var(--border-subtle)] text-xs">
+            {backups.map((b) => (
+              <li key={b.id} className="flex items-center justify-between py-2">
+                <div>
+                  <span className="font-mono font-medium">{b.filename}</span>
+                  <span className="ml-2 text-[var(--fg-muted)]">
+                    {(b.sizeBytes / 1024).toFixed(1)} KB
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <a
+                    href={`/api/v1/admin/backups?download=${encodeURIComponent(b.id)}`}
+                    className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] px-2.5 py-1 hover:bg-[var(--bg-elevated)]"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    Download
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => void handleRestoreBackup(b.id)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-[var(--danger)]/40 px-2.5 py-1 text-[var(--danger)] hover:bg-[var(--danger-soft)]"
+                  >
+                    <ArchiveRestore className="h-3.5 w-3.5" />
+                    Restore
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
 
       <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5">
         <div className="mb-4 flex items-center justify-between">
