@@ -9,9 +9,9 @@ import {
   messageAttachments,
   messages,
 } from "../../db/schema";
-import { getConfig } from "../../lib/config";
 import { newId } from "../../lib/id";
 import { blobStorage } from "../../lib/storage";
+import { getEffectiveIntegrationConfig } from "../integrations/service";
 import { enqueueJob } from "../jobs/queue";
 import { registerJobHandler } from "../jobs/worker";
 import { wsHub } from "../ws/hub";
@@ -380,7 +380,7 @@ export async function processOutboundMessage(messageId: string): Promise<void> {
   if (msg.inReplyTo) headers["In-Reply-To"] = `<${msg.inReplyTo}>`;
   if (refs.length) headers["References"] = refs.map((r) => `<${r}>`).join(" ");
 
-  const mailCfg = getConfig().mail;
+  const mailCfg = getEffectiveIntegrationConfig();
   const mode = dom.sendingMode;
 
   if (mode === "resend" && mailCfg.resendApiKey) {
@@ -437,7 +437,7 @@ export async function processOutboundMessage(messageId: string): Promise<void> {
     });
   } else {
     throw new Error(
-      `No outbound mail transport configured (set SMTP_URL, RESEND_API_KEY, or SES_* env vars for sendingMode="${mode}")`,
+      `No outbound mail transport configured (add API keys in Admin → Integrations or set SMTP_URL / RESEND_API_KEY / SES_* for sendingMode="${mode}")`,
     );
   }
 

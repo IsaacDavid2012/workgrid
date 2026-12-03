@@ -8,6 +8,7 @@ import {
   Calendar,
   FileText,
   FolderOpen,
+  KeyRound,
   LogOut,
   Mail,
   Moon,
@@ -191,6 +192,18 @@ export function AppShell({
 
           {isAdmin && (
             <>
+              <Link
+                href="/admin/integrations"
+                title="Admin: API Keys & Integrations"
+                aria-label="Admin API Keys and Integrations"
+                className={`flex h-10 w-10 items-center justify-center rounded-xl transition ${
+                  pathname.startsWith("/admin/integrations")
+                    ? "bg-[var(--accent-soft)] text-[var(--accent)]"
+                    : "text-[var(--fg-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--fg-primary)]"
+                }`}
+              >
+                <KeyRound className="h-5 w-5" />
+              </Link>
               <Link
                 href="/admin/branding"
                 title="Admin: Branding"
@@ -383,6 +396,14 @@ export function AppShell({
               </Link>
               {isAdmin && (
                 <>
+                  <Link
+                    href="/admin/integrations"
+                    onClick={() => setMoreOpen(false)}
+                    className="flex items-center gap-2 rounded-xl border border-[var(--border-subtle)] p-3 text-sm"
+                  >
+                    <KeyRound className="h-4 w-4 text-[var(--accent)]" />
+                    API Keys
+                  </Link>
                   <Link
                     href="/admin/branding"
                     onClick={() => setMoreOpen(false)}

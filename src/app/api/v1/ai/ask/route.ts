@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { apiError, apiOk } from "@/lib/http";
 import { authenticateRequest } from "@/modules/auth/guard";
+import { getEffectiveIntegrationConfig } from "@/modules/integrations/service";
 import { listUserMailboxes } from "@/modules/mail/access";
 import { searchMailboxMessages } from "@/modules/mail/search";
 import { searchNotesForUser } from "@/modules/notes/service";
@@ -20,15 +21,16 @@ export async function POST(req: Request) {
   const auth = authenticateRequest(req);
   if (!auth.ok) return auth.response;
 
-  const apiKey = process.env.AI_API_KEY?.trim();
-  const apiUrl = (process.env.AI_API_URL?.trim() || "https://api.openai.com/v1/chat/completions");
-  const model = process.env.AI_MODEL?.trim() || "gpt-4o-mini";
+  const integrations = getEffectiveIntegrationConfig();
+  const apiKey = integrations.aiApiKey;
+  const apiUrl = integrations.aiApiUrl;
+  const model = integrations.aiModel;
 
   if (!apiKey) {
     return apiError(
       400,
       "VALIDATION_ERROR",
-      "BYOK AI is not configured. Set AI_API_KEY (and optional AI_API_URL / AI_MODEL) in .env.",
+      "BYOK AI is not configured. Add an AI API key in Admin → Integrations or set AI_API_KEY in .env.",
     );
   }
 

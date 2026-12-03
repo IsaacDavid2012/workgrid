@@ -7,6 +7,7 @@ import { getConfig } from "../../lib/config";
 import { timingSafeEqualStr } from "../../lib/crypto";
 import { newId } from "../../lib/id";
 import { blobStorage } from "../../lib/storage";
+import { getEffectiveIntegrationConfig } from "../integrations/service";
 import { enqueueJob } from "../jobs/queue";
 import { registerJobHandler } from "../jobs/worker";
 import { wsHub } from "../ws/hub";
@@ -37,7 +38,7 @@ export function verifyInboundHmac(params: {
   signature: string;
   rawBody: Buffer;
 }): { ok: boolean; reason?: string } {
-  const secret = getConfig().mail.inboundWebhookSecret;
+  const secret = getEffectiveIntegrationConfig().inboundWebhookSecret;
   if (!secret) {
     return { ok: false, reason: "INBOUND_WEBHOOK_SECRET is not configured" };
   }
