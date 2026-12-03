@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { startAuthentication } from "@simplewebauthn/browser";
 import { KeyRound, Lock } from "lucide-react";
@@ -186,8 +187,17 @@ export function LoginForm({ branding }: { branding: BrandingPublic }) {
           Sign in with Passkey
         </button>
 
+        <div className="mt-5 text-center">
+          <Link
+            href="/welcome"
+            className="text-xs font-medium text-[var(--fg-muted)] transition hover:text-[var(--fg-primary)]"
+          >
+            Explore features & benefits
+          </Link>
+        </div>
+
         {branding.footerText && (
-          <p className="mt-6 text-center text-xs text-[var(--fg-muted)]">{branding.footerText}</p>
+          <p className="mt-4 text-center text-xs text-[var(--fg-muted)]">{branding.footerText}</p>
         )}
       </div>
     </div>
