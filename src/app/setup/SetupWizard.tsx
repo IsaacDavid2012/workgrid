@@ -5,10 +5,13 @@ import { useRouter } from "next/navigation";
 import {
   Check,
   CheckCircle2,
+  Cloud,
   Copy,
   KeyRound,
   Mail,
   Palette,
+  RefreshCw,
+  Send,
   ShieldCheck,
   Sparkles,
 } from "lucide-react";
@@ -25,6 +28,35 @@ interface ProvisionedSummary {
   inboundWebhookSecret?: string;
   vapidReady?: boolean;
   starterNoteId?: string;
+}
+
+interface ProviderDnsRecord {
+  record: string;
+  name: string;
+  type: "TXT" | "MX" | "CNAME";
+  value: string;
+  priority?: number;
+  status: string;
+}
+
+interface MailSetupCheckResponse {
+  domain: { id: string; hostname: string; sendingMode: string; receivingMode: string } | null;
+  mailboxAddress: string | null;
+  outboundMode: string;
+  hasOutboundKey: boolean;
+  dnsVerified: boolean;
+  resend: {
+    configured: boolean;
+    domainId?: string;
+    status?: string;
+    records: ProviderDnsRecord[];
+    error?: string;
+  } | null;
+  inbound: {
+    webhookUrl: string;
+    hasSecret: boolean;
+    secretPreview: string;
+  };
 }
 
 export function SetupWizard({ initialBranding }: { initialBranding: BrandingPublic }) {
@@ -57,11 +89,52 @@ export function SetupWizard({ initialBranding }: { initialBranding: BrandingPubl
   const [showBranding, setShowBranding] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  // Step 3: Live Email DNS, Cloudflare Auto-DNS & Test Send
   const [provisioned, setProvisioned] = useState<ProvisionedSummary | null>(null);
-  const [copiedSecret, setCopiedSecret] = useState(false);
+  const [mailCheck, setMailCheck] = useState<MailSetupCheckResponse | null>(null);
+  const [checkingDns, setCheckingDns] = useState(false);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
+  const [cfToken, setCfToken] = useState("");
+  const [cfRunning, setCfRunning] = useState(false);
+  const [cfMessage, setCfMessage] = useState<string | null>(null);
+
+  const [testTo, setTestTo] = useState("");
+  const [testSending, setTestSending] = useState(false);
+  const [testResult, setTestResult] = useState<{ ok: boolean; text: string } | null>(null);
 
   const colorCheck = validateAccentColor(accentColor);
   const inferredDomain = email.includes("@") ? email.split("@")[1]?.trim() || "" : "";
+
+  async function copyValue(key: string, val: string) {
+    try {
+      await navigator.clipboard.writeText(val);
+      setCopiedKey(key);
+      setTimeout(() => setCopiedKey(null), 1800);
+    } catch {
+      // Clipboard API may be blocked on HTTP LAN origins
+    }
+  }
+
+  async function runMailSetupCheck(triggerVerify = false) {
+    setCheckingDns(true);
+    try {
+      const res = await fetch("/api/v1/mail/setup-check", {
+        method: triggerVerify ? "POST" : "GET",
+        headers: triggerVerify ? { "Content-Type": "application/json" } : undefined,
+        body: triggerVerify ? JSON.stringify({ triggerVerify: true }) : undefined,
+      });
+      if (res.ok) {
+        const data = (await res.json()) as MailSetupCheckResponse;
+        setMailCheck(data);
+      }
+    } catch {
+      // ignore transient check failure
+    } finally {
+      setCheckingDns(false);
+    }
+  }
 
   function handleNextToKeys(e: React.FormEvent) {
     e.preventDefault();
@@ -137,6 +210,8 @@ export function SetupWizard({ initialBranding }: { initialBranding: BrandingPubl
       }
       setProvisioned(data.provisioned || {});
       setStep(3);
+      // Immediately fetch live Resend DNS records & verification status
+      void runMailSetupCheck(false);
     } catch {
       setError("Network error while completing setup");
     } finally {
@@ -144,20 +219,81 @@ export function SetupWizard({ initialBranding }: { initialBranding: BrandingPubl
     }
   }
 
-  async function copyWebhookSecret() {
-    if (!provisioned?.inboundWebhookSecret) return;
+  async function handleCloudflareAutoDns() {
+    if (!cfToken.trim() || !mailCheck?.resend?.records?.length) return;
+    setCfRunning(true);
+    setCfMessage(null);
+    setError(null);
     try {
-      await navigator.clipboard.writeText(provisioned.inboundWebhookSecret);
-      setCopiedSecret(true);
-      setTimeout(() => setCopiedSecret(false), 2000);
+      const res = await fetch("/api/v1/mail/cloudflare-auto-dns", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          apiToken: cfToken.trim(),
+          hostname: mailCheck.domain?.hostname,
+          records: mailCheck.resend.records.map((r) => ({
+            type: r.type,
+            name: r.name,
+            value: r.value,
+            priority: r.priority,
+          })),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data?.error?.message || "Cloudflare auto-DNS failed");
+        return;
+      }
+      setCfMessage(
+        `Done! Added ${data.created} and verified ${data.updated} DNS record(s) in Cloudflare zone ${data.zoneName}.`,
+      );
+      setCfToken("");
+      // Trigger live Resend verification right away
+      await runMailSetupCheck(true);
     } catch {
-      // ignore on non-HTTPS origins
+      setError("Network error contacting Cloudflare auto-DNS");
+    } finally {
+      setCfRunning(false);
+    }
+  }
+
+  async function handleTestSend(e: React.FormEvent) {
+    e.preventDefault();
+    if (!testTo.trim()) return;
+    setTestSending(true);
+    setTestResult(null);
+    try {
+      const res = await fetch("/api/v1/mail/test-send", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ to: testTo.trim() }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setTestResult({
+          ok: false,
+          text: data?.error?.message || "Test email failed",
+        });
+        return;
+      }
+      setTestResult({
+        ok: true,
+        text: `Sent via ${data.provider}! Check ${data.to} (from ${data.from}).`,
+      });
+    } catch {
+      setTestResult({ ok: false, text: "Network error sending test email." });
+    } finally {
+      setTestSending(false);
     }
   }
 
   return (
     <div className="flex min-h-dvh items-center justify-center bg-[var(--bg-canvas)] p-4">
-      <div className="w-full max-w-xl rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 shadow-xl sm:p-8">
+      <div
+        className={`w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 shadow-xl sm:p-8 ${
+          step === 3 ? "max-w-2xl" : "max-w-xl"
+        }`}
+      >
         <div className="mb-6 flex items-center gap-3">
           <div
             className="flex h-11 w-11 items-center justify-center rounded-xl text-lg font-bold shadow-sm"
@@ -170,7 +306,7 @@ export function SetupWizard({ initialBranding }: { initialBranding: BrandingPubl
               Set up {appName || "WorkGrid"}
             </h1>
             <p className="text-xs text-[var(--fg-muted)]">
-              Create your account, add your API keys, and auto-configure everything · Step {step} of 3
+              Create your account, connect your keys &amp; verify email · Step {step} of 3
             </p>
           </div>
         </div>
@@ -180,7 +316,7 @@ export function SetupWizard({ initialBranding }: { initialBranding: BrandingPubl
           {[
             { num: 1 as const, label: "1. Account", icon: ShieldCheck },
             { num: 2 as const, label: "2. API Keys", icon: KeyRound },
-            { num: 3 as const, label: "3. Ready", icon: CheckCircle2 },
+            { num: 3 as const, label: "3. Connect & Test", icon: CheckCircle2 },
           ].map((s) => {
             const Icon = s.icon;
             const active = step === s.num;
@@ -228,7 +364,7 @@ export function SetupWizard({ initialBranding }: { initialBranding: BrandingPubl
 
             <div>
               <label className="mb-1.5 block text-xs font-medium text-[var(--fg-muted)]">
-                Admin Email (also auto-creates your primary domain & mailbox)
+                Admin Email (also auto-creates your primary domain &amp; mailbox)
               </label>
               <input
                 type="email"
@@ -240,8 +376,8 @@ export function SetupWizard({ initialBranding }: { initialBranding: BrandingPubl
               />
               {inferredDomain && (
                 <p className="mt-1 text-[11px] text-[var(--fg-muted)]">
-                  Auto-setup will provision domain <code className="font-mono">{inferredDomain}</code> and mailbox{" "}
-                  <code className="font-mono">{email.trim().toLowerCase()}</code>.
+                  Auto-setup will provision domain <code className="font-mono">{inferredDomain}</code>{" "}
+                  and mailbox <code className="font-mono">{email.trim().toLowerCase()}</code>.
                 </p>
               )}
             </div>
@@ -282,7 +418,7 @@ export function SetupWizard({ initialBranding }: { initialBranding: BrandingPubl
               className="mt-2 w-full rounded-lg px-4 py-2.5 text-sm font-medium transition"
               style={{ backgroundColor: accentColor, color: colorCheck.foreground }}
             >
-              Continue to API Keys & Auto-Setup
+              Continue to API Keys &amp; Auto-Setup
             </button>
           </form>
         )}
@@ -291,9 +427,9 @@ export function SetupWizard({ initialBranding }: { initialBranding: BrandingPubl
         {step === 2 && (
           <form onSubmit={handleFinishSetup} className="space-y-5">
             <p className="text-xs leading-relaxed text-[var(--fg-muted)]">
-              Paste any API keys you have now—they are encrypted with AES-256-GCM in your database
-              and work immediately. Leave anything blank to skip and configure later under{" "}
-              <span className="font-medium text-[var(--fg-primary)]">Admin → Integrations</span>.
+              Paste your API keys now—they are encrypted with AES-256-GCM in SQLite and take effect
+              immediately. On the next screen, WorkGrid will fetch your DNS records and let you send
+              a live test email.
             </p>
 
             {/* Outbound Mail */}
@@ -324,7 +460,7 @@ export function SetupWizard({ initialBranding }: { initialBranding: BrandingPubl
               {outboundMode === "resend" && (
                 <div>
                   <label className="mb-1 block text-xs text-[var(--fg-muted)]">
-                    Resend API Key
+                    Resend API Key (recommended — 3,000 free emails/mo)
                   </label>
                   <input
                     type="password"
@@ -539,70 +675,240 @@ export function SetupWizard({ initialBranding }: { initialBranding: BrandingPubl
           </form>
         )}
 
-        {/* STEP 3: AUTO-SETUP COMPLETE */}
+        {/* STEP 3: CONNECT & VERIFY EMAIL BEFORE LAUNCH */}
         {step === 3 && (
           <div className="space-y-5">
-            <div className="rounded-xl border border-[var(--success)]/30 bg-[var(--success-soft)] p-4">
+            <div className="rounded-xl border border-[var(--success)]/30 bg-[var(--success-soft)] p-3.5">
               <p className="text-sm font-semibold text-[var(--success)]">
-                Your workspace is ready!
+                Workspace provisioned — finish email DNS below so sending &amp; receiving work right away!
               </p>
               <p className="mt-1 text-xs text-[var(--fg-primary)]">
-                Admin account, encrypted API keys, mail domain, booking page, and push
-                notifications were all configured automatically.
+                Mailbox <code className="font-mono">{provisioned?.mailboxAddress || email}</code>,
+                booking page <code className="font-mono">/book/{provisioned?.bookingSlug || "30min"}</code>,
+                and Web Push (8:00 AM digest) are ready.
               </p>
             </div>
 
-            <div className="divide-y divide-[var(--border-subtle)] rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs">
-              {provisioned?.mailboxAddress && (
-                <div className="flex items-center justify-between px-4 py-3">
-                  <span className="text-[var(--fg-muted)]">Primary Mailbox</span>
-                  <code className="font-mono font-medium">{provisioned.mailboxAddress}</code>
-                </div>
-              )}
-              {provisioned?.bookingSlug && (
-                <div className="flex items-center justify-between px-4 py-3">
-                  <span className="text-[var(--fg-muted)]">Public Booking Page</span>
-                  <code className="font-mono font-medium">/book/{provisioned.bookingSlug}</code>
-                </div>
-              )}
-              <div className="flex items-center justify-between px-4 py-3">
-                <span className="text-[var(--fg-muted)]">Web Push & Digest</span>
-                <span className="font-medium text-[var(--success)]">
-                  VAPID ready · 8:00 AM digest enabled
+            {/* 1. Outbound DNS Records (Auto-fetched from Resend) */}
+            <div className="space-y-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="flex items-center gap-2 text-xs font-semibold">
+                  <Mail className="h-4 w-4 text-[var(--accent)]" />
+                  1. Sending Email DNS ({provisioned?.domain || inferredDomain || "domain"})
                 </span>
+                <button
+                  type="button"
+                  disabled={checkingDns}
+                  onClick={() => runMailSetupCheck(true)}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1 text-xs font-medium hover:border-[var(--border-strong)] disabled:opacity-50"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${checkingDns ? "animate-spin" : ""}`} />
+                  {checkingDns ? "Checking..." : "Check & Verify DNS"}
+                </button>
               </div>
-              {provisioned?.inboundWebhookSecret && (
-                <div className="space-y-1.5 px-4 py-3">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[var(--fg-muted)]">
-                      Inbound Webhook Secret (for Cloudflare Worker)
-                    </span>
-                    <button
-                      type="button"
-                      onClick={copyWebhookSecret}
-                      className="inline-flex items-center gap-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-0.5 text-[11px] font-medium hover:text-[var(--fg-primary)]"
-                    >
-                      {copiedSecret ? (
-                        <>
-                          <Check className="h-3 w-3 text-[var(--success)]" />
-                          Copied
-                        </>
-                      ) : (
-                        <>
-                          <Copy className="h-3 w-3" />
-                          Copy
-                        </>
-                      )}
-                    </button>
+
+              {mailCheck?.resend?.error && (
+                <p className="rounded-lg border border-[var(--danger)]/30 bg-[var(--danger-soft)] px-3 py-2 text-xs text-[var(--danger)]">
+                  {mailCheck.resend.error}
+                </p>
+              )}
+
+              {mailCheck?.resend?.records && mailCheck.resend.records.length > 0 ? (
+                <>
+                  <p className="text-xs text-[var(--fg-muted)]">
+                    Add these exact records to your domain DNS (Hostinger, Cloudflare, Namecheap), or
+                    use 1-click Cloudflare Auto-DNS below:
+                  </p>
+                  <div className="overflow-x-auto rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+                    <table className="w-full text-left text-[11px]">
+                      <thead>
+                        <tr className="border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--fg-muted)]">
+                          <th className="px-2.5 py-1.5">Type</th>
+                          <th className="px-2.5 py-1.5">Name</th>
+                          <th className="px-2.5 py-1.5">Value</th>
+                          <th className="px-2.5 py-1.5">Status</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[var(--border-subtle)]">
+                        {mailCheck.resend.records.map((r, i) => (
+                          <tr key={`${r.type}-${r.name}-${i}`}>
+                            <td className="px-2.5 py-2 font-mono font-semibold">{r.type}</td>
+                            <td className="px-2.5 py-2 font-mono">
+                              <button
+                                type="button"
+                                onClick={() => copyValue(`name-${i}`, r.name)}
+                                className="inline-flex items-center gap-1 text-left hover:text-[var(--accent)]"
+                                title="Copy Name"
+                              >
+                                <span className="max-w-[130px] truncate">{r.name}</span>
+                                {copiedKey === `name-${i}` ? (
+                                  <Check className="h-3 w-3 text-[var(--success)]" />
+                                ) : (
+                                  <Copy className="h-3 w-3 opacity-60" />
+                                )}
+                              </button>
+                            </td>
+                            <td className="px-2.5 py-2 font-mono">
+                              <button
+                                type="button"
+                                onClick={() => copyValue(`val-${i}`, r.value)}
+                                className="inline-flex items-center gap-1 text-left hover:text-[var(--accent)]"
+                                title="Copy Value"
+                              >
+                                <span className="max-w-[180px] truncate">{r.value}</span>
+                                {copiedKey === `val-${i}` ? (
+                                  <Check className="h-3 w-3 text-[var(--success)]" />
+                                ) : (
+                                  <Copy className="h-3 w-3 opacity-60" />
+                                )}
+                              </button>
+                            </td>
+                            <td className="px-2.5 py-2">
+                              <span
+                                className={`rounded px-1.5 py-0.5 font-mono text-[10px] ${
+                                  r.status === "verified"
+                                    ? "bg-[var(--success-soft)] text-[var(--success)]"
+                                    : "bg-[var(--bg-elevated)] text-[var(--fg-muted)]"
+                                }`}
+                              >
+                                {r.status}
+                              </span>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
                   </div>
-                  <code className="block break-all rounded bg-[var(--bg-surface)] px-2.5 py-1.5 font-mono text-[11px]">
-                    {provisioned.inboundWebhookSecret}
-                  </code>
-                </div>
+
+                  {/* Optional 1-Click Cloudflare Auto-DNS */}
+                  <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
+                    <p className="flex items-center gap-1.5 text-xs font-medium">
+                      <Cloud className="h-3.5 w-3.5 text-[var(--accent)]" />
+                      Using Cloudflare DNS? Auto-add all records in 1 click:
+                    </p>
+                    <div className="mt-2 flex gap-2">
+                      <input
+                        type="password"
+                        value={cfToken}
+                        onChange={(e) => setCfToken(e.target.value)}
+                        placeholder="Cloudflare API Token (Zone:DNS:Edit)"
+                        className="flex-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-1.5 font-mono text-xs"
+                      />
+                      <button
+                        type="button"
+                        disabled={!cfToken.trim() || cfRunning}
+                        onClick={handleCloudflareAutoDns}
+                        className="rounded-md bg-[var(--accent)] px-3 py-1.5 text-xs font-medium text-[var(--accent-fg)] disabled:opacity-50"
+                      >
+                        {cfRunning ? "Adding..." : "Auto-Add DNS"}
+                      </button>
+                    </div>
+                    {cfMessage && (
+                      <p className="mt-1.5 text-xs text-[var(--success)]">{cfMessage}</p>
+                    )}
+                  </div>
+                </>
+              ) : (
+                <p className="text-xs text-[var(--fg-muted)]">
+                  {mailCheck?.hasOutboundKey
+                    ? `Outbound provider (${mailCheck.outboundMode.toUpperCase()}) is configured. Send a test email below to verify.`
+                    : "No outbound API key entered yet. You can add Resend, SMTP, or AWS SES anytime under Admin → Integrations."}
+                </p>
               )}
             </div>
 
-            <div className="flex flex-wrap gap-2">
+            {/* 2. Inbound Email Setup */}
+            <div className="space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-4 text-xs">
+              <p className="font-semibold">
+                2. Receiving Emails (Cloudflare Email Routing — Free)
+              </p>
+              <p className="text-[var(--fg-muted)]">
+                Point your domain&apos;s Cloudflare Email Routing Worker to this webhook URL &amp; secret
+                so incoming mail lands directly in your WorkGrid inbox:
+              </p>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5">
+                  <div className="flex items-center justify-between text-[11px] text-[var(--fg-muted)]">
+                    <span>INBOUND_WEBHOOK_URL</span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        copyValue(
+                          "wb-url",
+                          mailCheck?.inbound.webhookUrl || `${window.location.origin}/api/inbound`,
+                        )
+                      }
+                      className="inline-flex items-center gap-1 hover:text-[var(--fg-primary)]"
+                    >
+                      {copiedKey === "wb-url" ? <Check className="h-3 w-3 text-[var(--success)]" /> : <Copy className="h-3 w-3" />}
+                      Copy
+                    </button>
+                  </div>
+                  <code className="mt-1 block truncate font-mono text-[11px]">
+                    {mailCheck?.inbound.webhookUrl || `${typeof window !== "undefined" ? window.location.origin : ""}/api/inbound`}
+                  </code>
+                </div>
+                {provisioned?.inboundWebhookSecret && (
+                  <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5">
+                    <div className="flex items-center justify-between text-[11px] text-[var(--fg-muted)]">
+                      <span>INBOUND_WEBHOOK_SECRET</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          copyValue("wb-sec", provisioned.inboundWebhookSecret || "")
+                        }
+                        className="inline-flex items-center gap-1 hover:text-[var(--fg-primary)]"
+                      >
+                        {copiedKey === "wb-sec" ? <Check className="h-3 w-3 text-[var(--success)]" /> : <Copy className="h-3 w-3" />}
+                        Copy
+                      </button>
+                    </div>
+                    <code className="mt-1 block truncate font-mono text-[11px]">
+                      {provisioned.inboundWebhookSecret}
+                    </code>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* 3. Live Send Test Email */}
+            <form
+              onSubmit={handleTestSend}
+              className="space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-4"
+            >
+              <p className="flex items-center gap-1.5 text-xs font-semibold">
+                <Send className="h-3.5 w-3.5 text-[var(--accent)]" />
+                3. Send a Live Test Email
+              </p>
+              <div className="flex gap-2">
+                <input
+                  type="email"
+                  value={testTo}
+                  onChange={(e) => setTestTo(e.target.value)}
+                  placeholder="your-personal@gmail.com"
+                  required
+                  className="flex-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs"
+                />
+                <button
+                  type="submit"
+                  disabled={testSending || !testTo.trim()}
+                  className="rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3.5 py-1.5 text-xs font-medium hover:bg-[var(--bg-elevated)] disabled:opacity-50"
+                >
+                  {testSending ? "Sending..." : "Send Test"}
+                </button>
+              </div>
+              {testResult && (
+                <p
+                  className={`text-xs ${
+                    testResult.ok ? "text-[var(--success)]" : "text-[var(--danger)]"
+                  }`}
+                >
+                  {testResult.text}
+                </p>
+              )}
+            </form>
+
+            <div className="flex flex-wrap gap-2 pt-1">
               <button
                 type="button"
                 onClick={() => {
